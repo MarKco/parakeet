@@ -42,6 +42,23 @@ data class DayPlanRec(
     val deleted: Boolean = false,
 )
 
+/** One morning of the history (key: the epoch day). The summary notification flag stays on the device. */
+@Serializable
+data class MorningLogRec(
+    val epochDay: Long,
+    val wakeAtMillis: Long = 0,
+    val stopAtMillis: Long? = null,
+    val snoozes: Int = 0,
+    val routineUid: String? = null,
+    val routineName: String? = null,
+    val exitAtMillis: Long? = null,
+    val outcome: Int = 0,
+    val lateMillis: Long = 0,
+    val finishedAtMillis: Long? = null,
+    val details: String = "",
+    val updatedAt: Long,
+)
+
 /** A shared setting, as text, with the time it was last changed. */
 @Serializable
 data class StampedValue(val value: String, val updatedAt: Long)
@@ -56,12 +73,17 @@ data class SyncState(
     val routines: Map<String, RoutineRec> = emptyMap(),
     val dayPlans: Map<String, DayPlanRec> = emptyMap(),
     val settings: Map<String, StampedValue> = emptyMap(),
+    val morningLogs: Map<String, MorningLogRec> = emptyMap(),
+    /** When the history was last cleared on any device: rows edited up to then are gone everywhere. */
+    val logsClearedAt: Long = 0,
 ) {
     fun mergedWith(other: SyncState): SyncState = SyncState(
         tasks = tasks.newer(other.tasks) { it.updatedAt },
         routines = routines.newer(other.routines) { it.updatedAt },
         dayPlans = dayPlans.newer(other.dayPlans) { it.updatedAt },
         settings = settings.newer(other.settings) { it.updatedAt },
+        morningLogs = morningLogs.newer(other.morningLogs) { it.updatedAt }.filterValues { it.updatedAt > maxOf(logsClearedAt, other.logsClearedAt) },
+        logsClearedAt = maxOf(logsClearedAt, other.logsClearedAt),
     )
 
     /** Without what is useless: plans of days already gone, tombstones older than a year. */
@@ -72,6 +94,8 @@ data class SyncState(
             routines = routines.filterValues { !(it.deleted && it.updatedAt < limit) },
             dayPlans = dayPlans.filterValues { it.epochDay >= todayEpochDay - 1 && !(it.deleted && it.updatedAt < limit) },
             settings = settings,
+            morningLogs = morningLogs, // history: never cut by date
+            logsClearedAt = logsClearedAt,
         )
     }
 

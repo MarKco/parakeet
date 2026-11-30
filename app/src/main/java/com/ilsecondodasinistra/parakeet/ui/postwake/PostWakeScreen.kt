@@ -87,6 +87,10 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import com.ilsecondodasinistra.parakeet.R
+import com.ilsecondodasinistra.parakeet.domain.MorningLog
+import com.ilsecondodasinistra.parakeet.ui.stats.morningSummaryText
+import com.ilsecondodasinistra.parakeet.domain.MorningLogBuilder
+import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction
 import com.ilsecondodasinistra.parakeet.domain.StepState
 import com.ilsecondodasinistra.parakeet.domain.StepStatus
@@ -111,7 +115,7 @@ private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatSt
  */
 @Composable
 fun PostWakeScreen(
-    state: TimelineState, onLockScreen: Boolean, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onClose: () -> Unit,
+    state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     // No confetti for people who turned animations off
@@ -176,6 +180,11 @@ fun PostWakeScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     item(key = "ring") { RingHeader(state, callout, onLockScreen, lightHeader, onDismissCallout = { callout = null }) { ringCenter = it } }
+                    if (showSummary && (state.allResolved || state.exitDue)) {
+                        MorningLogBuilder.close(MorningLog(0, 0, null, 0, null, null), state) { null }?.let(MorningSummary::of)?.let { s ->
+                            item(key = "summary") { SummaryCard(s) }
+                        }
+                    }
                     items(state.steps, key = { it.task.id }) { step ->
                         StepRow(
                             step, state, onAct, onStart,
@@ -510,5 +519,14 @@ private fun durationText(millis: Long): String {
         h > 0 -> stringResource(R.string.duration_h_m, h, m)
         m > 0 -> stringResource(R.string.duration_m_s, m, s)
         else -> stringResource(R.string.duration_s, s)
+    }
+}
+
+/** "How it went": the plan closed ahead of the exit, or by how much and because of which activity you were late. */
+@Composable
+private fun SummaryCard(s: MorningSummary) {
+    val accent = if (s is MorningSummary.Late) LateColor else ParakeetLime
+    Surface(shape = RoundedCornerShape(16.dp), color = accent.copy(alpha = 0.16f), modifier = Modifier.fillMaxWidth()) {
+        Text(morningSummaryText(s), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
     }
 }

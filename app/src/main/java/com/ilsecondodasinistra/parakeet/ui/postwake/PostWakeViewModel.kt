@@ -20,7 +20,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** [timeline] is null until a session exists; [ready] says the first read of the settings is done. */
-data class PostWakeUi(val timeline: TimelineState? = null, val ready: Boolean = false)
+data class PostWakeUi(val timeline: TimelineState? = null, val ready: Boolean = false, val summary: Boolean = true)
 
 @HiltViewModel
 class PostWakeViewModel @Inject constructor(
@@ -32,11 +32,11 @@ class PostWakeViewModel @Inject constructor(
     private val ticker = flow { while (true) { emit(System.currentTimeMillis()); delay(1000) } }
 
     val state: StateFlow<PostWakeUi> = combine(
-        settings.settings.map { it.postWakeSession }.distinctUntilChanged(),
+        settings.settings.map { it.postWakeSession to it.postWake.summary }.distinctUntilChanged(),
         tasks.tasks,
         ticker,
-    ) { session, catalog, now ->
-        PostWakeUi(session?.let { PostWake.timeline(it, catalog, now) }, ready = true)
+    ) { (session, summary), catalog, now ->
+        PostWakeUi(session?.let { PostWake.timeline(it, catalog, now) }, ready = true, summary = summary)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PostWakeUi())
 
     fun act(taskId: Long, action: PostWakeAction) {

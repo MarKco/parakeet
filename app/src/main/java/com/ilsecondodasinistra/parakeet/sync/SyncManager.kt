@@ -3,6 +3,7 @@ package com.ilsecondodasinistra.parakeet.sync
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import com.ilsecondodasinistra.parakeet.data.MorningLogDao
 import com.ilsecondodasinistra.parakeet.data.PlanRepository
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
 import com.ilsecondodasinistra.parakeet.data.TaskRepository
@@ -43,6 +44,7 @@ class SyncManager @Inject constructor(
     private val settings: SettingsRepository,
     private val plan: PlanRepository,
     private val tasks: TaskRepository,
+    private val morningLogs: MorningLogDao,
     private val clock: Clock,
 ) {
     private val mutex = Mutex()
@@ -63,7 +65,8 @@ class SyncManager @Inject constructor(
         combine(
             plan.routines, plan.overrides, tasks.tasks,
             settings.settings.map { SharedSettings.values(it) }.distinctUntilChanged(),
-        ) { a, b, c, d -> listOf(a, b, c, d) }
+            morningLogs.observeAll(),
+        ) { a, b, c, d, e -> listOf(a, b, c, d, e) }
             .drop(1)
             .debounce(5_000)
             .onEach { syncNow() }

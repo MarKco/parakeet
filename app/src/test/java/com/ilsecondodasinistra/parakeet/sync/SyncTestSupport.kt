@@ -25,6 +25,7 @@ class FakeStore(var state: SyncState = SyncState(), var device: DeviceSettings =
         n += merged.routines.count { state.routines[it.key] != it.value }
         n += merged.dayPlans.count { state.dayPlans[it.key] != it.value }
         n += merged.settings.count { state.settings[it.key] != it.value }
+        n += merged.morningLogs.count { state.morningLogs[it.key] != it.value }
         state = merged
         return n
     }

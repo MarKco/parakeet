@@ -19,9 +19,13 @@ class AlarmReceiver : BroadcastReceiver() {
     @Inject lateinit var sync: AlarmSync
 
     override fun onReceive(context: Context, intent: Intent) {
-        ContextCompat.startForegroundService(context, Intent(context, AlarmService::class.java))
         val snooze = intent.getBooleanExtra(InternalAlarmScheduler.EXTRA_SNOOZE, false)
         val test = intent.getBooleanExtra(InternalAlarmScheduler.EXTRA_TEST, false)
+        ContextCompat.startForegroundService(
+            context,
+            Intent(context, AlarmService::class.java)
+                .putExtra(InternalAlarmScheduler.EXTRA_SNOOZE, snooze).putExtra(InternalAlarmScheduler.EXTRA_TEST, test),
+        )
         if (snooze || test) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {

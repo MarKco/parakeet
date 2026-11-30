@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
@@ -34,11 +35,12 @@ enum class PlanMode { SIMPLE, SCHEDULED }
 /** How the ringing alarm is switched off. */
 enum class Challenge { SLIDE, MATH, SHAKE, QR }
 
-/** Options of the in-app ringing alarm. [snoozeMinutes] 0 = snooze disabled. [ringtone] empty = system default alarm. */
+/** Options of the in-app ringing alarm. [snoozeMinutes] 0 = snooze disabled; [snoozeLimit] 0 = unlimited snoozes, else the most times Snooze can be tapped per wake-up. [ringtone] empty = system default alarm. */
 data class RingingPrefs(
     val ringtone: String = "",
     val vibrate: Boolean = true,
     val snoozeMinutes: Int = 10,
+    val snoozeLimit: Int = 0,
     val challenge: Challenge = Challenge.SLIDE,
     val mathOps: Int = 3,
     val shakeCount: Int = 20,
@@ -70,6 +72,7 @@ data class PostWakePrefs(
     val lockScreen: Boolean = true,
     val ringCount: Int = 0,
     val hintDismissed: Boolean = false,
+    val summary: Boolean = true,        // "closed 4 min before the exit" card and silent notification after the exit
 )
 
 /**
@@ -102,6 +105,8 @@ data class Settings(
     val planMode: PlanMode = PlanMode.SIMPLE, // upgraders keep the screen they know
     val postWake: PostWakePrefs = PostWakePrefs(),
     val postWakeSession: PostWakeSession? = null,
+    val snoozesUsed: Int = 0,           // snoozes taken since the current wake-up started ringing
+    val dismissedSuggestions: Set<String> = emptySet(), // statistics suggestions the user closed
 )
 
 @Singleton
@@ -121,6 +126,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val ringtone = stringPreferencesKey("ringtone")
         val vibrate = booleanPreferencesKey("vibrate")
         val snoozeMinutes = intPreferencesKey("snooze_minutes")
+        val snoozeLimit = intPreferencesKey("snooze_limit")
+        val snoozesUsed = intPreferencesKey("snoozes_used")
+        val pwSummary = booleanPreferencesKey("postwake_summary")
+        val dismissedSuggestions = stringSetPreferencesKey("dismissed_suggestions")
+        val logsClearedAt = longPreferencesKey("morning_logs_cleared_at")
         val challenge = stringPreferencesKey("challenge")
         val mathOps = intPreferencesKey("math_ops")
         val shakeCount = intPreferencesKey("shake_count")
@@ -171,6 +181,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 ringtone = this[Keys.ringtone].orEmpty(),
                 vibrate = this[Keys.vibrate] ?: true,
                 snoozeMinutes = this[Keys.snoozeMinutes] ?: 10,
+                snoozeLimit = this[Keys.snoozeLimit] ?: 0,
                 challenge = this[Keys.challenge]?.let { runCatching { Challenge.valueOf(it) }.getOrNull() } ?: Challenge.SLIDE,
                 mathOps = this[Keys.mathOps] ?: 3,
                 shakeCount = this[Keys.shakeCount] ?: 20,
@@ -195,8 +206,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 lockScreen = this[Keys.pwLockScreen] ?: true,
                 ringCount = this[Keys.pwRingCount] ?: 0,
                 hintDismissed = this[Keys.pwHintDismissed] ?: false,
+                summary = this[Keys.pwSummary] ?: true,
             ),
             postWakeSession = toPostWakeSession(),
+            snoozesUsed = this[Keys.snoozesUsed] ?: 0,
+            dismissedSuggestions = this[Keys.dismissedSuggestions].orEmpty(),
         )
     }
 
@@ -280,6 +294,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.ringtone] = new.ringtone
         it[Keys.vibrate] = new.vibrate
         it[Keys.snoozeMinutes] = new.snoozeMinutes
+        it[Keys.snoozeLimit] = new.snoozeLimit
         it[Keys.challenge] = new.challenge.name
         it[Keys.mathOps] = new.mathOps
         it[Keys.shakeCount] = new.shakeCount
@@ -318,6 +333,18 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.pwLockScreen] = new.lockScreen
         it[Keys.pwRingCount] = new.ringCount
         it[Keys.pwHintDismissed] = new.hintDismissed
+        it[Keys.pwSummary] = new.summary
+    }
+
+    suspend fun dismissSuggestion(id: String) = context.dataStore.edit {
+        it[Keys.dismissedSuggestions] = it[Keys.dismissedSuggestions].orEmpty() + id
+    }
+
+    /** When the history was last cleared (any device): rows edited before that are gone. */
+    suspend fun morningLogsClearedAt(): Long = context.dataStore.data.first()[Keys.logsClearedAt] ?: 0L
+
+    suspend fun setMorningLogsClearedAt(at: Long) = context.dataStore.edit {
+        if (at > (it[Keys.logsClearedAt] ?: 0L)) it[Keys.logsClearedAt] = at
     }
 
     suspend fun startPostWakeSession(session: PostWakeSession) = context.dataStore.edit {
@@ -348,6 +375,24 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun clearPostWakeSession() = context.dataStore.edit {
         it.remove(Keys.pwDay); it.remove(Keys.pwWake); it.remove(Keys.pwExit)
         it.remove(Keys.pwTaskIds); it.remove(Keys.pwScale); it.remove(Keys.pwEvents); it.remove(Keys.pwLateAlerted); it.remove(Keys.pwStartedAt)
+    }
+
+    /** A new wake-up starts with all its snoozes available. */
+    suspend fun resetSnoozesUsed() = context.dataStore.edit { it.remove(Keys.snoozesUsed) }
+
+    /** Takes one snooze if the limit allows it; false when the limit is reached (the count is kept on disk: the process may die between snoozes). */
+    suspend fun tryUseSnooze(): Boolean {
+        var allowed = false
+        context.dataStore.edit {
+            val ringing = it.toSettings()
+            val used = ringing.snoozesUsed
+            val limit = ringing.ringing.snoozeLimit
+            if (ringing.ringing.snoozeMinutes > 0 && (limit == 0 || used < limit)) {
+                it[Keys.snoozesUsed] = used + 1
+                allowed = true
+            }
+        }
+        return allowed
     }
 
     /** Counts a real ring (not a test, not a snooze) to time the one-off proposal. */

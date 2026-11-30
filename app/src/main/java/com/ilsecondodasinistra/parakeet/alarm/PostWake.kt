@@ -22,9 +22,12 @@ import androidx.core.app.NotificationManagerCompat
 import com.ilsecondodasinistra.parakeet.MainActivity
 import com.ilsecondodasinistra.parakeet.R
 import com.ilsecondodasinistra.parakeet.data.AlarmMode
+import com.ilsecondodasinistra.parakeet.data.MorningLogger
 import com.ilsecondodasinistra.parakeet.data.PostWakeSession
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
 import com.ilsecondodasinistra.parakeet.data.TaskRepository
+import com.ilsecondodasinistra.parakeet.domain.MorningLog
+import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
@@ -61,6 +64,7 @@ class PostWake @Inject constructor(
     private val settings: SettingsRepository,
     private val tasks: TaskRepository,
     private val alarmSync: AlarmSync,
+    private val morningLogger: MorningLogger,
 ) {
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
     private val mutex = Mutex()
@@ -72,11 +76,31 @@ class PostWake @Inject constructor(
     }
 
     /**
+     * The user stopped the alarm: the morning is recorded for the statistics (not for a test alarm) and the guide begins.
+     * The row is written first, so the guide never finds a morning that is not there yet.
+     */
+    fun stopAsync(test: Boolean) {
+        appScope.launch {
+            if (!test) runCatching { recordStop() }
+            begin()
+        }
+    }
+
+    private suspend fun recordStop() {
+        val s = settings.current()
+        val day = s.plan.lastRungDay ?: return
+        val schedule = alarmSync.dayFor(LocalDate.ofEpochDay(day))
+        val wake = schedule.wakeAt?.toMillis() ?: return
+        morningLogger.recordStop(day, wake, System.currentTimeMillis(), s.snoozesUsed, schedule.routine?.id, schedule.routine?.name)
+    }
+
+    /**
      * Starts the morning for the occurrence that just rang. Called when the alarm is stopped by the user
      * (not on snooze, not on auto-stop). Returns false when there is nothing to guide: feature off, Clock
      * mode, fewer than two activities, or the exit already passed.
      */
     suspend fun begin(): Boolean = mutex.withLock {
+        closeOpenMorning() // the guide of an earlier morning that nobody closed (phone off at the exit)
         settings.clearPostWakeSession() // whatever the outcome below, an older morning must not linger
         val s = settings.current()
         if (!s.postWake.enabled || s.alarmMode != AlarmMode.INTERNAL) return false
@@ -112,6 +136,12 @@ class PostWake @Inject constructor(
         val exit = now + steps.sumOf { it.minutes } * DEMO_MS_PER_MINUTE
         start(PostWakeSession(LocalDate.now().toEpochDay(), now, exit, steps.map { it.id }, DEMO_MS_PER_MINUTE, emptyList()))
         true
+    }
+
+    /** Records the outcome of the session in the settings, if its morning is over: before it is cleared for a new one. */
+    suspend fun closeOpenMorning() {
+        val session = settings.current().postWakeSession ?: return
+        runCatching { morningLogger.close(session, tasks.tasks.first(), System.currentTimeMillis()) }
     }
 
     private suspend fun start(session: PostWakeSession) {
@@ -161,6 +191,12 @@ class PostWake @Inject constructor(
         val session = s.postWakeSession
         val state = session?.let { timeline(it, tasks.tasks.first(), System.currentTimeMillis()) }
         val next = state?.nextBoundaryMillis
+        // The morning is over (plan closed, or the exit came): it goes to the history, and the summary is shown once
+        if (session != null && state != null && (state.allResolved || state.exitDue)) {
+            if (runCatching { morningLogger.close(session, tasks.tasks.first(), System.currentTimeMillis()) }.getOrDefault(false)) {
+                morningLogger.takeSummary(session.day)?.let { log -> if (s.postWake.summary) postSummary(log) }
+            }
+        }
         if (session == null || state == null || next == null || !s.postWake.enabled) {
             // Exit passed (the "time to leave" notification takes over) or feature off
             val manager = NotificationManagerCompat.from(context)
@@ -181,6 +217,25 @@ class PostWake @Inject constructor(
         val pi = tickIntent()
         if (alarmManager.canScheduleExact()) alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAt, pi)
         else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAt, pi)
+    }
+
+    /** The silent "how it went" notification after the exit. */
+    private fun postSummary(log: MorningLog) {
+        if (!Notifications.canPost(context)) return
+        val text = summaryText(context, log)
+        val notification = NotificationCompat.Builder(context, Notifications.CHANNEL_POST_WAKE_SUMMARY)
+            .setSmallIcon(R.drawable.ic_stat_parakeet)
+            .setContentTitle(context.getString(R.string.notif_summary_title))
+            .setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setAutoCancel(true)
+            .setSilent(true)
+            .setTimeoutAfter(SUMMARY_TIMEOUT_MILLIS)
+            .setContentIntent(openIntent(true))
+            .build()
+        @Suppress("MissingPermission") // checked above
+        NotificationManagerCompat.from(context).notify(SUMMARY_ID, notification)
     }
 
     private fun openIntent(ring: Boolean): PendingIntent = PendingIntent.getActivity(
@@ -331,6 +386,8 @@ class PostWake @Inject constructor(
         private const val RC_OPEN = 23
         private const val RC_SKIP = 24
         private const val ALERT_ID = 21
+        private const val SUMMARY_ID = 22
+        private const val SUMMARY_TIMEOUT_MILLIS = 6 * 3600_000L
         private const val ALERT_TIMEOUT_MILLIS = 30_000L
         private const val MARGIN_ARGB = 0xFF70756A.toInt()
         private const val GONE_ARGB = 0xFFB4B9AC.toInt()
@@ -350,6 +407,18 @@ class PostWake @Inject constructor(
             )
         }
     }
+}
+
+/** The one line of the summary of a morning, for the notification. */
+fun summaryText(context: Context, log: MorningLog): String = when (val s = MorningSummary.of(log)) {
+    is MorningSummary.OnTime ->
+        if (s.earlyMinutes >= 1) context.getString(R.string.summary_on_time_early, s.earlyMinutes) else context.getString(R.string.summary_on_time)
+    is MorningSummary.Late -> when {
+        s.culprit == null -> context.getString(R.string.summary_late, s.lateMinutes)
+        s.stillOpen -> context.getString(R.string.summary_late_open, s.lateMinutes, s.culprit)
+        else -> context.getString(R.string.summary_late_over, s.lateMinutes, s.culprit)
+    }
+    null -> ""
 }
 
 /** Notification buttons ("Done", "Do it later", "Skip for today") and the wake-up at each moment the timeline moves on. */

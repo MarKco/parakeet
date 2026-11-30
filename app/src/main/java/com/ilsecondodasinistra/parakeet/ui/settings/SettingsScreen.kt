@@ -420,6 +420,13 @@ internal fun PostWakeSection(state: MainUiState, viewModel: MainViewModel) {
                     checked = prefs.notify,
                     onChange = { on -> viewModel.updatePostWake { it.copy(notify = on) } },
                 )
+                divider()
+                SwitchRow(
+                    title = stringResource(R.string.postwake_summary_title),
+                    description = stringResource(R.string.postwake_summary_desc),
+                    checked = prefs.summary,
+                    onChange = { on -> viewModel.updatePostWake { it.copy(summary = on) } },
+                )
             }
         }
     }

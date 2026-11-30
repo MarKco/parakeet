@@ -13,6 +13,7 @@ import com.ilsecondodasinistra.parakeet.alarm.PostWake
 import com.ilsecondodasinistra.parakeet.data.ActiveAlarm
 import com.ilsecondodasinistra.parakeet.data.AlarmMode
 import com.ilsecondodasinistra.parakeet.data.LegacyMigration
+import com.ilsecondodasinistra.parakeet.data.MorningLogger
 import com.ilsecondodasinistra.parakeet.data.PlanMode
 import com.ilsecondodasinistra.parakeet.data.PlanPrefs
 import com.ilsecondodasinistra.parakeet.data.PlanRepository
@@ -24,7 +25,10 @@ import com.ilsecondodasinistra.parakeet.data.TaskRepository
 import com.ilsecondodasinistra.parakeet.domain.AlarmPlanner
 import com.ilsecondodasinistra.parakeet.domain.DayPlan
 import com.ilsecondodasinistra.parakeet.domain.DaySchedule
+import com.ilsecondodasinistra.parakeet.domain.MorningLog
+import com.ilsecondodasinistra.parakeet.domain.MorningStats
 import com.ilsecondodasinistra.parakeet.domain.Routine
+import com.ilsecondodasinistra.parakeet.domain.Suggestion
 import com.ilsecondodasinistra.parakeet.domain.Task
 import com.ilsecondodasinistra.parakeet.domain.TaskOrder
 import com.ilsecondodasinistra.parakeet.domain.WakeUpCalculator
@@ -104,6 +108,10 @@ data class MainUiState(
     val simpleExit: LocalTime? = null,
     val simpleTaskIds: List<Long> = emptyList(),
     val simplePlan: WakeUpPlan? = null,
+    /** There is at least one morning in the history: the statistics icon shows. */
+    val hasStats: Boolean = false,
+    /** The first hint of the statistics that was not closed (null = none): the card on the main screen. */
+    val suggestion: Suggestion? = null,
 )
 
 sealed interface MainEvent {
@@ -133,6 +141,7 @@ class MainViewModel @Inject constructor(
     private val exitNotifications: ExitNotificationScheduler,
     private val alarmSync: AlarmSync,
     private val postWake: PostWake,
+    private val morningLogger: MorningLogger,
     private val clock: Clock,
 ) : ViewModel() {
 
@@ -154,9 +163,10 @@ class MainViewModel @Inject constructor(
         val routines: List<Routine>,
         val overrides: Map<LocalDate, DayPlan>,
         val settings: Settings,
+        val logs: List<MorningLog>,
     )
 
-    private val data = combine(tasks.tasks, plan.routines, plan.overrides, settings.settings, ::Data)
+    private val data = combine(tasks.tasks, plan.routines, plan.overrides, settings.settings, morningLogger.logs, ::Data)
 
     val state: StateFlow<MainUiState> = combine(data, startup, selectedDate, ticker) { d, ready, selected, now ->
         val s = d.settings
@@ -209,6 +219,9 @@ class MainViewModel @Inject constructor(
             simpleExit = simpleExit,
             simpleTaskIds = simpleIds,
             simplePlan = simplePlan,
+            hasStats = d.logs.isNotEmpty(),
+            suggestion = MorningStats.suggestions(d.logs, today.toEpochDay())
+                .firstOrNull { it.id !in s.dismissedSuggestions && !(simple && it is Suggestion.Weekday) },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 
@@ -243,6 +256,15 @@ class MainViewModel @Inject constructor(
             paused = paused != null && !date.isAfter(paused),
             rung = (lastRung != null && !date.isAfter(lastRung)) || (schedule.wakeAt != null && !schedule.wakeAt.isAfter(now)),
         )
+    }
+
+    fun dismissSuggestion(id: String) { viewModelScope.launch { settings.dismissSuggestion(id) } }
+
+    /** The user tapped "Apply" on an Extend suggestion: the one change the statistics ever make, and only on request. */
+    fun applySuggestion(suggestion: Suggestion.Extend) {
+        viewModelScope.launch {
+            if (tasks.setMinutesByUid(suggestion.uid, suggestion.suggestedMin)) settings.dismissSuggestion(suggestion.id)
+        }
     }
 
     /** Answer to the "new in 5.0" card: try the Parakeet alarm or keep the Clock app. */

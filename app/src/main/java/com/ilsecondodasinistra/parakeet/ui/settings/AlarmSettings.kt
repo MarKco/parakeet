@@ -199,6 +199,26 @@ fun AlarmSection(state: MainUiState, viewModel: MainViewModel) {
                     )
                 }
             }
+            // How many times Snooze can be tapped: only meaningful while snooze is on
+            if (prefs.snoozeMinutes > 0) {
+                Spacer(Modifier.height(8.dp))
+                Text(stringResource(R.string.snooze_limit_title), style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 1, 2, 3, 5).forEach { n ->
+                        FilterChip(
+                            selected = prefs.snoozeLimit == n,
+                            onClick = { viewModel.updateRinging { it.copy(snoozeLimit = n) } },
+                            label = { Text(if (n == 0) stringResource(R.string.snooze_limit_unlimited) else n.toString()) },
+                            modifier = Modifier.heightIn(min = 40.dp),
+                        )
+                    }
+                }
+                Text(
+                    stringResource(R.string.snooze_limit_hint),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 

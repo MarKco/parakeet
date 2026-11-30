@@ -29,10 +29,19 @@ data class TaskEntity(
 fun TaskEntity.toDomain() = Task(id, name, minutes, checked, position, buffer)
 fun Task.toEntity(uid: String = newUid(), updatedAt: Long = 0) = TaskEntity(id, name, minutes, checked, position, buffer, uid, updatedAt)
 
+/** Just the identity of a catalog activity. */
+data class TaskUid(val id: Long, val uid: String)
+
 @Dao
 interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY position, id")
     fun observeAll(): Flow<List<TaskEntity>>
+
+    @Query("SELECT * FROM tasks WHERE uid = :uid AND uid != ''")
+    suspend fun byUid(uid: String): TaskEntity?
+
+    @Query("SELECT id, uid FROM tasks WHERE id IN (:ids)")
+    suspend fun uidsByIds(ids: List<Long>): List<TaskUid>
 
     @Query("SELECT COUNT(*) FROM tasks")
     suspend fun count(): Int
@@ -60,12 +69,13 @@ interface TaskDao {
 }
 
 @Database(
-    entities = [TaskEntity::class, RoutineEntity::class, RoutineTaskEntity::class, DayPlanEntity::class, TombstoneEntity::class],
-    version = 5,
+    entities = [TaskEntity::class, RoutineEntity::class, RoutineTaskEntity::class, DayPlanEntity::class, TombstoneEntity::class, MorningLogEntity::class],
+    version = 6,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun planDao(): PlanDao
     abstract fun syncDao(): SyncDao
+    abstract fun morningLogDao(): MorningLogDao
 }

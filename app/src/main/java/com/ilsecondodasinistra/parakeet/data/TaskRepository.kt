@@ -38,6 +38,13 @@ class TaskRepository @Inject constructor(
         dao.update(task.toEntity(old.uid, if (changed) clock.millis() else old.updatedAt))
     }
 
+    /** The user accepted a suggestion: the activity [uid] gets [minutes]. False if it is gone. */
+    suspend fun setMinutesByUid(uid: String, minutes: Int): Boolean {
+        val old = dao.byUid(uid) ?: return false
+        update(old.toDomain().copy(minutes = minutes))
+        return true
+    }
+
     suspend fun setChecked(id: Long, checked: Boolean) = dao.setChecked(id, checked)
 
     suspend fun delete(id: Long) {

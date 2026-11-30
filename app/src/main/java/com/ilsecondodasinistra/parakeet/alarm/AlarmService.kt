@@ -56,6 +56,7 @@ class AlarmService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var rampJob: Job? = null
     private var autoStop: Job? = null
+    private var isTest = false // a test alarm does not enter the history
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -63,16 +64,17 @@ class AlarmService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 // Only the user's Stop starts the morning guide: not a snooze, not the 10-minute auto-stop
-                stopRinging(); postWake.beginAsync(); return START_NOT_STICKY
+                stopRinging(); postWake.stopAsync(test = isTest); return START_NOT_STICKY
             }
             ACTION_SNOOZE -> { snooze(); return START_NOT_STICKY }
         }
         if (AlarmState.ringing.value != null) return START_NOT_STICKY // already ringing
-        startRinging()
+        isTest = intent?.getBooleanExtra(InternalAlarmScheduler.EXTRA_TEST, false) == true
+        startRinging(afterSnooze = intent?.getBooleanExtra(InternalAlarmScheduler.EXTRA_SNOOZE, false) == true)
         return START_NOT_STICKY
     }
 
-    private fun startRinging() {
+    private fun startRinging(afterSnooze: Boolean) {
         val now = System.currentTimeMillis()
         val full = Intent(this, AlarmActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_USER_ACTION)
         val fullPi = PendingIntent.getActivity(this, 0, full, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -83,11 +85,16 @@ class AlarmService : Service() {
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Parakeet:alarm").apply { acquire(MAX_RING_MILLIS + 60_000) }
 
         scope.launch {
-            val prefs = settings.current().ringing
+            // A new wake-up (not the ring after a snooze, not a test snooze) starts with all its snoozes available
+            if (!afterSnooze) settings.resetSnoozesUsed()
+            val current = settings.current()
+            val prefs = current.ringing
             playSound(prefs.ringtone)
             if (prefs.vibrate) vibrate()
-            // Now that the snooze length is known, add the "Snooze" button (same notification, no new alert)
-            if (prefs.snoozeMinutes > 0 && Notifications.canPost(this@AlarmService)) {
+            // Now that the snooze length is known, add the "Snooze" button (same notification, no new alert),
+            // unless the limit has been reached: then only Stop is left
+            val canSnooze = prefs.snoozeMinutes > 0 && (prefs.snoozeLimit == 0 || current.snoozesUsed < prefs.snoozeLimit)
+            if (canSnooze && Notifications.canPost(this@AlarmService)) {
                 @Suppress("MissingPermission") // checked by Notifications.canPost
                 androidx.core.app.NotificationManagerCompat.from(this@AlarmService)
                     .notify(NOTIFICATION_ID, ringingNotification(fullPi, prefs.snoozeMinutes))
@@ -174,9 +181,12 @@ class AlarmService : Service() {
 
     private fun snooze() {
         scope.launch {
-            val minutes = settings.current().ringing.snoozeMinutes
-            if (minutes > 0) scheduler.setAt(System.currentTimeMillis() + minutes * 60_000L, snooze = true)
-            stopRinging()
+            // The limit is enforced here too, not only by hiding the buttons (a stale notification tap)
+            if (settings.tryUseSnooze()) {
+                val minutes = settings.current().ringing.snoozeMinutes
+                scheduler.setAt(System.currentTimeMillis() + minutes * 60_000L, snooze = true, test = isTest)
+                stopRinging()
+            }
         }
     }
 

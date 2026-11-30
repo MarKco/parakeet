@@ -30,6 +30,7 @@ object Notifications {
     const val CHANNEL_UPCOMING = "upcoming"
     const val CHANNEL_POST_WAKE = "postwake_live"
     const val CHANNEL_POST_WAKE_ALERT = "postwake_alert"
+    const val CHANNEL_POST_WAKE_SUMMARY = "postwake_summary"
     private const val LEGACY_CHANNEL_POST_WAKE = "postwake"
 
     fun createChannels(context: Context) {
@@ -72,9 +73,14 @@ object Notifications {
             setSound(null, null)
             enableVibration(false)
         }
+        val postWakeSummary = NotificationChannel(
+            CHANNEL_POST_WAKE_SUMMARY,
+            context.getString(R.string.channel_postwake_summary_name),
+            NotificationManager.IMPORTANCE_LOW,
+        ).apply { description = context.getString(R.string.channel_postwake_summary_description) }
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.deleteNotificationChannel(LEGACY_CHANNEL_POST_WAKE) // the low-importance one of development builds
-        manager.createNotificationChannels(listOf(channel, alarm, upcoming, postWake, postWakeAlert))
+        manager.createNotificationChannels(listOf(channel, alarm, upcoming, postWake, postWakeAlert, postWakeSummary))
     }
 
     fun canPost(context: Context): Boolean =

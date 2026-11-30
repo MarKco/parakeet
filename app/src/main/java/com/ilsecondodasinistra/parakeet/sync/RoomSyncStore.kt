@@ -3,6 +3,8 @@ package com.ilsecondodasinistra.parakeet.sync
 import androidx.room.withTransaction
 import com.ilsecondodasinistra.parakeet.data.AppDatabase
 import com.ilsecondodasinistra.parakeet.data.DayPlanEntity
+import com.ilsecondodasinistra.parakeet.data.MorningLogDao
+import com.ilsecondodasinistra.parakeet.data.MorningLogEntity
 import com.ilsecondodasinistra.parakeet.data.RoutineEntity
 import com.ilsecondodasinistra.parakeet.data.RoutineTaskEntity
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
@@ -19,6 +21,7 @@ import javax.inject.Singleton
 class RoomSyncStore @Inject constructor(
     private val db: AppDatabase,
     private val dao: SyncDao,
+    private val logDao: MorningLogDao,
     private val settings: SettingsRepository,
     private val syncSettings: SyncSettingsRepository,
     private val clock: Clock,
@@ -85,7 +88,13 @@ class RoomSyncStore @Inject constructor(
                 val live = planRecs[d.key]
                 if (live == null || d.deletedAt > live.updatedAt) planRecs[d.key] = DayPlanRec(day, updatedAt = d.deletedAt, deleted = true)
             }
-            SyncState(taskRecs.sorted(), routineRecs.sorted(), planRecs.sorted(), shared.sorted())
+            val logRecs = logDao.all().filter { it.updatedAt > 0 }.associate {
+                it.epochDay.toString() to MorningLogRec(
+                    it.epochDay, it.wakeAtMillis, it.stopAtMillis, it.snoozes, it.routineUid, it.routineName, it.exitAtMillis,
+                    it.outcome, it.lateMillis, it.finishedAtMillis, it.details, it.updatedAt,
+                )
+            }
+            SyncState(taskRecs.sorted(), routineRecs.sorted(), planRecs.sorted(), shared.sorted(), logRecs.sorted(), settings.morningLogsClearedAt())
         }
     }
 
@@ -203,6 +212,30 @@ class RoomSyncStore @Inject constructor(
                         dao.deleteTombstone(TombstoneEntity.DAY_PLAN, rec.epochDay.toString())
                         changes++
                     }
+                }
+            }
+
+            // the history: cleared on some device, then the newer rows of each day
+            val cleared = merged.logsClearedAt
+            if (cleared > settings.morningLogsClearedAt()) {
+                changes += logDao.all().count { it.updatedAt <= cleared }
+                logDao.deleteUpTo(cleared)
+                settings.setMorningLogsClearedAt(cleared)
+            }
+            val localLogs = logDao.all().associateBy { it.epochDay }
+            for (rec in merged.morningLogs.values) {
+                if (rec.updatedAt <= cleared) continue
+                val local = localLogs[rec.epochDay]
+                if (local == null || rec.updatedAt > local.updatedAt) {
+                    logDao.put(
+                        MorningLogEntity(
+                            rec.epochDay, rec.wakeAtMillis, rec.stopAtMillis, rec.snoozes, rec.routineUid, rec.routineName, rec.exitAtMillis,
+                            rec.outcome, rec.lateMillis, rec.finishedAtMillis, rec.details,
+                            summaryNotified = true, // learned from another device: nothing to announce here
+                            updatedAt = rec.updatedAt,
+                        ),
+                    )
+                    changes++
                 }
             }
             changes

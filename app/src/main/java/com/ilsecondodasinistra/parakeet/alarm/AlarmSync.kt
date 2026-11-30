@@ -11,6 +11,7 @@ import com.ilsecondodasinistra.parakeet.MainActivity
 import com.ilsecondodasinistra.parakeet.R
 import com.ilsecondodasinistra.parakeet.data.AlarmMode
 import com.ilsecondodasinistra.parakeet.data.PlanMode
+import com.ilsecondodasinistra.parakeet.data.MorningLogger
 import com.ilsecondodasinistra.parakeet.data.PlanRepository
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
 import com.ilsecondodasinistra.parakeet.data.TaskRepository
@@ -55,6 +56,7 @@ class AlarmSync @Inject constructor(
     private val settings: SettingsRepository,
     private val internal: InternalAlarmScheduler,
     private val exitNotifications: ExitNotificationScheduler,
+    private val morningLogger: MorningLogger,
 ) {
     private val mutex = Mutex()
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
@@ -144,7 +146,11 @@ class AlarmSync @Inject constructor(
     suspend fun onRang() {
         settings.current().plan.armedDay?.let { settings.setLastRungDay(it) }
         settings.incrementRingCount()
-        // A new morning starts: yesterday's guide must never show again if today has nothing to guide
+        // A new morning starts: yesterday's guide must never show again if today has nothing to guide.
+        // If it was never closed (phone off at the exit), its outcome goes to the history first
+        settings.current().postWakeSession?.let { old ->
+            runCatching { morningLogger.close(old, tasks.tasks.first(), System.currentTimeMillis()) }
+        }
         settings.clearPostWakeSession()
         NotificationManagerCompat.from(context).cancel(NOTIF_PRE_ALARM)
         sync()

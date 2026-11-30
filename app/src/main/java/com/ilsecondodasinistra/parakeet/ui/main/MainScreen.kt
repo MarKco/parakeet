@@ -59,7 +59,9 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.outlined.DirectionsWalk
+import androidx.compose.material.icons.outlined.BarChart
 import androidx.compose.material.icons.outlined.EventRepeat
+import com.ilsecondodasinistra.parakeet.ui.stats.SuggestionCard
 import androidx.compose.material.icons.outlined.HourglassBottom
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.MoreVert
@@ -172,6 +174,7 @@ fun MainScreen(
     onOpenSettings: () -> Unit,
     onOpenAbout: () -> Unit,
     onOpenRoutines: () -> Unit,
+    onOpenStats: () -> Unit,
     onEditRoutine: (routineId: Long, forDate: LocalDate?) -> Unit,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -268,6 +271,11 @@ fun MainScreen(
                     }
                 },
                 actions = {
+                    if (state.hasStats || com.ilsecondodasinistra.parakeet.BuildConfig.DEBUG) { // debug: always, to reach the demo-data menu
+                        IconButton(onClick = onOpenStats) {
+                            Icon(Icons.Outlined.BarChart, contentDescription = stringResource(R.string.cd_stats))
+                        }
+                    }
                     if (!simple) {
                         IconButton(onClick = onOpenRoutines) {
                             Icon(Icons.Outlined.EventRepeat, contentDescription = stringResource(R.string.cd_routines))
@@ -415,6 +423,10 @@ fun MainScreen(
                 )
             }
             if (state.postWakeActive) PostWakeActiveCard(onOpen = openPostWake)
+            // A hint from the statistics (never applied by itself: "apply" is the user's tap)
+            state.suggestion?.let { s ->
+                SuggestionCard(s, onApply = viewModel::applySuggestion, onOpenStats = onOpenStats, onDismiss = { viewModel.dismissSuggestion(s.id) })
+            }
         }
         val overview: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {

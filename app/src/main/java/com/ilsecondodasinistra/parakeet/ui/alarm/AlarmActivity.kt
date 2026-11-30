@@ -79,6 +79,8 @@ class AlarmActivity : ComponentActivity() {
                 val ringing by AlarmState.ringing.collectAsStateWithLifecycle()
                 val prefs by remember { settings.settings.map { it.ringing } }
                     .collectAsStateWithLifecycle(RingingPrefs())
+                val snoozesUsed by remember { settings.settings.map { it.snoozesUsed } }
+                    .collectAsStateWithLifecycle(0)
                 val postWake by remember { settings.settings.map { it.postWake } }
                     .collectAsStateWithLifecycle(PostWakePrefs())
 
@@ -96,6 +98,7 @@ class AlarmActivity : ComponentActivity() {
                 ringing?.let { ring ->
                     AlarmScreen(
                         prefs = prefs,
+                        snoozesUsed = snoozesUsed,
                         ringingSince = ring.startedAtMillis,
                         onDismiss = {
                             AlarmService.stop(this)
@@ -114,7 +117,7 @@ class AlarmActivity : ComponentActivity() {
 }
 
 @Composable
-private fun AlarmScreen(prefs: RingingPrefs, ringingSince: Long, onDismiss: () -> Unit, onSnooze: () -> Unit) {
+private fun AlarmScreen(prefs: RingingPrefs, snoozesUsed: Int, ringingSince: Long, onDismiss: () -> Unit, onSnooze: () -> Unit) {
     var now by remember { mutableStateOf(LocalTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalTime.now(); delay(1000) } }
     // An unset QR code can't be matched: behave as the simple slide
@@ -140,10 +143,19 @@ private fun AlarmScreen(prefs: RingingPrefs, ringingSince: Long, onDismiss: () -
                 Challenge.SHAKE -> ShakeChallenge(prefs.shakeCount, onSolved = onDismiss)
                 Challenge.QR -> QrChallenge(prefs.qrValue, ringingSince, onSolved = onDismiss)
             }
-            if (prefs.snoozeMinutes > 0) {
+            val left = if (prefs.snoozeLimit > 0) (prefs.snoozeLimit - snoozesUsed).coerceAtLeast(0) else null
+            if (prefs.snoozeMinutes > 0 && (left == null || left > 0)) {
                 Spacer(Modifier.height(24.dp))
                 OutlinedButton(onClick = onSnooze, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
                     Text(stringResource(R.string.alarm_snooze, prefs.snoozeMinutes))
+                }
+                if (left != null) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (left == 1) stringResource(R.string.alarm_snooze_last) else stringResource(R.string.alarm_snooze_left, left),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.65f),
+                    )
                 }
             }
         }
