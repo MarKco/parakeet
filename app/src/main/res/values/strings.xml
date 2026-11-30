@@ -481,4 +481,19 @@
     </plurals>
     <string name="detail_task_skipped">%1$d min · skipped</string>
     <string name="detail_task_open">%1$d min · not finished</string>
+    <string name="review_title">How it went</string>
+    <string name="review_exit_line">Exit %1$s · %2$s of preparation</string>
+    <string name="review_no_activity">No data on the activities: switch on “After the alarm” to see how they go.</string>
+    <string name="review_early">%1$d min ahead</string>
+    <string name="review_on_time">on time</string>
+    <string name="review_over">%1$d min over</string>
+    <string name="review_skipped">skipped</string>
+    <string name="review_untouched">not touched</string>
+    <string name="review_vs_better">%1$d min better than usual at the exit (usual delay %2$d min)</string>
+    <string name="review_vs_worse">%1$d min worse than usual at the exit (usual delay %2$d min)</string>
+    <string name="review_vs_same">As usual at the exit (usual delay %1$d min)</string>
+    <string name="review_lost_less">%1$d min less than usual between alarm and Stop</string>
+    <string name="review_lost_more">%1$d min more than usual between alarm and Stop</string>
+    <string name="review_worst">What weighed most: “%1$s” (+%2$d min)</string>
+    <string name="review_streak">%1$d mornings on time in a row</string>
 </resources>

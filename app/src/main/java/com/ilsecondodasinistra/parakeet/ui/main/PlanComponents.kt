@@ -217,8 +217,10 @@ fun DateRibbon(
     now: LocalDateTime,
     onSelect: (LocalDate) -> Unit,
     modifier: Modifier = Modifier,
+    marks: Map<LocalDate, Int> = emptyMap(),
 ) {
-    val listState = rememberLazyListState()
+    // Past mornings sit before today: open on today. The cells keep their keys, so later additions do not move it.
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = days.indexOfFirst { it.date == today }.coerceAtLeast(0))
     // Keep the selected day in view (e.g. after the next alarm moves to another week)
     LaunchedEffect(selected) {
         val i = days.indexOfFirst { it.date == selected }
@@ -237,6 +239,7 @@ fun DateRibbon(
                 today = d.date == today,
                 paused = pausedUntil != null && !d.date.isAfter(pausedUntil),
                 rung = (lastRung != null && !d.date.isAfter(lastRung)) || (d.wakeAt != null && !d.wakeAt.isAfter(now)),
+                mark = marks[d.date],
                 onClick = { onSelect(d.date) },
             )
         }
@@ -244,7 +247,7 @@ fun DateRibbon(
 }
 
 @Composable
-private fun DayCell(day: DaySchedule, selected: Boolean, today: Boolean, paused: Boolean, rung: Boolean, onClick: () -> Unit) {
+private fun DayCell(day: DaySchedule, selected: Boolean, today: Boolean, paused: Boolean, rung: Boolean, mark: Int?, onClick: () -> Unit) {
     val dark = isSystemInDarkTheme()
     val accent = day.routine?.uiColor() ?: MaterialTheme.colorScheme.outline
     val fill by animateColorAsState(
@@ -299,6 +302,16 @@ private fun DayCell(day: DaySchedule, selected: Boolean, today: Boolean, paused:
         Box(
             Modifier.padding(top = 2.dp).width(18.dp).height(4.dp).clip(CircleShape)
                 .background(if (day.rings) accent else Color.Transparent),
+        )
+        // How the morning went, once it is in the history: on time (green) or late (coral). The space is always kept.
+        Box(
+            Modifier.padding(top = 3.dp).size(6.dp).clip(CircleShape).background(
+                when (mark) {
+                    com.ilsecondodasinistra.parakeet.domain.LogOutcome.ON_TIME -> com.ilsecondodasinistra.parakeet.ui.theme.ParakeetLime
+                    com.ilsecondodasinistra.parakeet.domain.LogOutcome.LATE -> com.ilsecondodasinistra.parakeet.ui.postwake.LateColor
+                    else -> Color.Transparent
+                },
+            ),
         )
     }
 }

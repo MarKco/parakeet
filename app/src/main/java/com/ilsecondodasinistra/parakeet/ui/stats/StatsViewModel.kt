@@ -86,7 +86,7 @@ class StatsViewModel @Inject constructor(
             val rnd = Random(42)
             val today = LocalDate.now()
             val zone = ZoneId.systemDefault()
-            val logs = (1..60).map { back ->
+            val logs = (0..60).map { back ->
                 val day = today.minusDays(back.toLong())
                 val wake = day.atTime(6, 30 + rnd.nextInt(0, 20)).atZone(zone).toInstant().toEpochMilli()
                 val snoozes = rnd.nextInt(0, 4)

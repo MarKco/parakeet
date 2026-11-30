@@ -439,6 +439,7 @@ fun MainScreen(
                     lastRung = state.lastRungDay,
                     now = state.now,
                     onSelect = viewModel::selectDate,
+                    marks = state.marks,
                 )
                 if (state.showDaysHint) {
                     val r = state.next?.routine
@@ -460,6 +461,12 @@ fun MainScreen(
                     SimpleAlarmStatus(armedWake, armedExit, state.now, onCancel = viewModel::cancelSimpleAlarm)
                 }
                 postWakeCards()
+                // Simple mode has no day to open: today's morning, once it is in the history, is shown here
+                if (!state.postWakeActive) {
+                    state.logs.firstOrNull { it.epochDay == state.now.toLocalDate().toEpochDay() && it.followed }?.let {
+                        MorningReviewCard(it, state.logs, onOpenStats)
+                    }
+                }
                 state.clockAlarm?.let { ClockStatusCard(it, viewModel::cancelClockAlarm) }
                 if (state.alarmMode == AlarmMode.INTERNAL && !notificationsOn) NotificationsWarning(onAllow = requestNotifications)
             }
@@ -469,7 +476,14 @@ fun MainScreen(
                 item(key = "dayHeader") {
                     DayHeader(day, onToggle = viewModel::setDayOn, onPickRoutine = { showRoutineSheet = true })
                 }
-                // A day that already rang cannot change any more: only its summary is shown
+                // A day that already rang cannot change any more: how it went, from the history, takes the place of the plan
+                val today = state.now.toLocalDate()
+                val review = if (day.rung || day.date.isBefore(today)) {
+                    state.logs.firstOrNull { it.epochDay == day.date.toEpochDay() }?.takeUnless { state.postWakeActive && day.date == today }
+                } else null
+                if (review != null) {
+                    item(key = "review") { MorningReviewCard(review, state.logs, onOpenStats) }
+                }
                 if (day.rings && !day.rung && day.exitTime != null) {
                     item(key = "exit") {
                         Column {

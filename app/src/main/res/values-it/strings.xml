@@ -467,4 +467,19 @@
     </plurals>
     <string name="detail_task_skipped">%1$d min · saltata</string>
     <string name="detail_task_open">%1$d min · non finita</string>
+    <string name="review_title">Com\'è andata</string>
+    <string name="review_exit_line">Uscita %1$s · %2$s di preparativi</string>
+    <string name="review_no_activity">Nessun dato sulle attività: attiva «Dopo la sveglia» per vedere come vanno.</string>
+    <string name="review_early">%1$d min in anticipo</string>
+    <string name="review_on_time">in orario</string>
+    <string name="review_over">sforata di %1$d min</string>
+    <string name="review_skipped">saltata</string>
+    <string name="review_untouched">non toccata</string>
+    <string name="review_vs_better">%1$d min meglio del solito all\'uscita (ritardo medio %2$d min)</string>
+    <string name="review_vs_worse">%1$d min peggio del solito all\'uscita (ritardo medio %2$d min)</string>
+    <string name="review_vs_same">Come al solito all\'uscita (ritardo medio %1$d min)</string>
+    <string name="review_lost_less">%1$d min in meno del solito tra sveglia e Stop</string>
+    <string name="review_lost_more">%1$d min in più del solito tra sveglia e Stop</string>
+    <string name="review_worst">Ha pesato di più: «%1$s» (+%2$d min)</string>
+    <string name="review_streak">%1$d mattine in orario di fila</string>
 </resources>

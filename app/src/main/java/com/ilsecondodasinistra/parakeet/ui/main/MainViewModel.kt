@@ -110,6 +110,10 @@ data class MainUiState(
     val simplePlan: WakeUpPlan? = null,
     /** There is at least one morning in the history: the statistics icon shows. */
     val hasStats: Boolean = false,
+    /** The history: the review of a day that already rang reads its morning from here. */
+    val logs: List<MorningLog> = emptyList(),
+    /** Outcome of each morning in the history, for the dot on the ribbon (a [com.ilsecondodasinistra.parakeet.domain.LogOutcome]). */
+    val marks: Map<LocalDate, Int> = emptyMap(),
     /** The first hint of the statistics that was not closed (null = none): the card on the main screen. */
     val suggestion: Suggestion? = null,
 )
@@ -127,6 +131,7 @@ sealed interface MainEvent {
 }
 
 private const val RIBBON_DAYS = 56
+private const val PAST_RIBBON_DAYS = 30
 private const val DEFAULT_BUFFER_MINUTES = 5
 
 @HiltViewModel
@@ -185,8 +190,11 @@ class MainViewModel @Inject constructor(
         val simpleIds = TaskOrder.normalize(simpleRoutine?.taskIds.orEmpty(), d.tasks)
         val simpleExit = simpleRoutine?.exitTime ?: s.exitTime
         val simplePlan = simpleExit?.let { WakeUpCalculator.plan(it, d.tasks.map { t -> t.copy(checked = t.id in simpleIds) }, now) }
-        val ribbon = AlarmPlanner.range(today, RIBBON_DAYS, d.routines, d.overrides, d.tasks, paused)
-        val date = selected?.takeIf { !it.isBefore(today) } ?: next?.date ?: today.plusDays(1)
+        val pastDays = pastMornings(d.logs, today, d.routines)
+        val ribbon = pastDays + AlarmPlanner.range(today, RIBBON_DAYS, d.routines, d.overrides, d.tasks, paused)
+        // A past day can be opened only if the history has its morning
+        val pastDates = pastDays.map { it.date }.toSet()
+        val date = selected?.takeIf { !it.isBefore(today) || it in pastDates } ?: next?.date ?: today.plusDays(1)
         val clockAlarm = s.activeAlarm
             ?.takeIf { s.alarmMode == AlarmMode.CLOCK && it.exitAtMillis > System.currentTimeMillis() }
             ?.let { AlarmStatus(it.wakeAtMillis.toLocal(), it.exitAtMillis.toLocal()) }
@@ -220,6 +228,8 @@ class MainViewModel @Inject constructor(
             simpleTaskIds = simpleIds,
             simplePlan = simplePlan,
             hasStats = d.logs.isNotEmpty(),
+            logs = d.logs,
+            marks = d.logs.filter { it.followed }.associate { LocalDate.ofEpochDay(it.epochDay) to it.outcome },
             suggestion = MorningStats.suggestions(d.logs, today.toEpochDay())
                 .firstOrNull { it.id !in s.dismissedSuggestions && !(simple && it is Suggestion.Weekday) },
         )
@@ -233,6 +243,18 @@ class MainViewModel @Inject constructor(
             alarmSync.sync()
         }
     }
+
+    /** Mornings of the history before [today] as ribbon cells, oldest first (colour from the routine of that name, if it still exists). */
+    private fun pastMornings(logs: List<MorningLog>, today: LocalDate, routines: List<Routine>): List<DaySchedule> =
+        logs.filter { it.epochDay < today.toEpochDay() }.sortedByDescending { it.epochDay }.take(PAST_RIBBON_DAYS).reversed().map { l ->
+            val zone = java.time.ZoneId.systemDefault()
+            fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDateTime()
+            DaySchedule(
+                date = LocalDate.ofEpochDay(l.epochDay), routine = routines.firstOrNull { it.name == l.routineName },
+                exitAt = l.exitAtMillis?.let(::at), wakeAt = at(l.wakeAtMillis), totalMinutes = l.tasks.sumOf { it.plannedMin },
+                oneTime = false, skipped = false,
+            )
+        }
 
     private fun dayUi(date: LocalDate, d: Data, paused: LocalDate?, lastRung: LocalDate?, now: LocalDateTime): DayUi {
         val schedule = AlarmPlanner.day(date, d.routines, d.overrides, d.tasks, paused)
@@ -254,7 +276,8 @@ class MainViewModel @Inject constructor(
             exitTime = custom?.exitTime ?: routine?.exitTime,
             taskIds = TaskOrder.normalize(custom?.taskIds ?: routine?.taskIds.orEmpty(), d.tasks),
             paused = paused != null && !date.isAfter(paused),
-            rung = (lastRung != null && !date.isAfter(lastRung)) || (schedule.wakeAt != null && !schedule.wakeAt.isAfter(now)),
+            // a day before today has rung, whatever today's plan says about it
+            rung = date.isBefore(now.toLocalDate()) || (lastRung != null && !date.isAfter(lastRung)) || (schedule.wakeAt != null && !schedule.wakeAt.isAfter(now)),
         )
     }
 
