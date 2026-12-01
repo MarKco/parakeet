@@ -10,11 +10,14 @@ import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningLogBuilder
 import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction
+import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
+import com.ilsecondodasinistra.parakeet.domain.StepStatus
 import com.ilsecondodasinistra.parakeet.domain.Task
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
 import com.ilsecondodasinistra.parakeet.domain.TimelineState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
@@ -51,13 +54,25 @@ class PostWakeViewModel @Inject constructor(
     private val postWake: PostWake,
 ) : ViewModel() {
 
+    /**
+     * What the user just did and the disk has not confirmed yet: it is applied to the screen at once (the saving waits
+     * for the disk and for the lock the notification work holds), then drops out when the saved session has it.
+     */
+    private val pending = MutableStateFlow<List<PostWakeEvent>>(emptyList())
+
     private val ticker = flow { while (true) { emit(System.currentTimeMillis()); delay(1000) } }
 
     val state: StateFlow<PostWakeUi> = combine(
         settingsRepository.settings.map { Source(it.postWakeSession, it.postWake.summary, it.postWake.enabled && it.postWake.ring, it.stripDismissedDay) }.distinctUntilChanged(),
         tasks.tasks,
         ticker,
-    ) { (session, summary, ring, dismissedDay), catalog, now ->
+        pending,
+    ) { (savedSession, summary, ring, dismissedDay), catalog, tick, unsaved ->
+        // The saved session plus what is not saved yet (of this session only: an older one's leftovers do not count)
+        val extra = savedSession?.let { s -> unsaved.filter { it !in s.events && it.atMillis >= s.startedAtMillis } }.orEmpty()
+        val session = if (extra.isEmpty()) savedSession else savedSession?.copy(events = savedSession.events + extra)
+        // An event is never in the future of the clock the timeline is read at
+        val now = maxOf(tick, extra.maxOfOrNull { it.atMillis } ?: 0L)
         val demo = session != null && session.msPerMinute != PostWakeTimeline.MINUTE_MILLIS
         PostWakeUi(
             session?.let { PostWake.timeline(it, catalog, now) }, ready = true, summary = summary, ring = ring,
@@ -79,12 +94,28 @@ class PostWakeViewModel @Inject constructor(
     }
 
     fun act(taskId: Long, action: PostWakeAction) {
-        viewModelScope.launch { postWake.act(taskId, action) }
+        val timeline = state.value.timeline ?: return
+        if (timeline.current?.task?.id != taskId) return
+        if (action == PostWakeAction.DEFER && !timeline.canDefer) return
+        val now = System.currentTimeMillis()
+        record(PostWakeEvent(taskId, action, now)) { postWake.act(taskId, action, now) }
     }
 
     /** The user begins another activity without finishing the current one. */
     fun start(taskId: Long) {
-        viewModelScope.launch { postWake.start(taskId) }
+        val timeline = state.value.timeline ?: return
+        val current = timeline.current ?: return
+        if (current.task.id == taskId || timeline.steps.none { it.task.id == taskId && it.status == StepStatus.UPCOMING }) return
+        val now = System.currentTimeMillis()
+        record(PostWakeEvent(current.task.id, PostWakeAction.START, now, taskId)) { postWake.start(taskId, now) }
+    }
+
+    /** Shows [event] now and saves it; if the saving turns it down (the situation changed meanwhile) the screen goes back. */
+    private fun record(event: PostWakeEvent, save: suspend () -> Boolean) {
+        pending.value += event
+        viewModelScope.launch {
+            if (!save()) pending.value -= event
+        }
     }
 
     /** The screen is on: make sure the notification and the next wake-up match what it shows. */

@@ -149,30 +149,34 @@ class PostWake @Inject constructor(
         refreshLocked()
     }
 
-    /** "Done" / "Do it later" / "Skip for today" on [taskId]. Ignored unless that task is the current one (a stale notification tap). */
-    suspend fun act(taskId: Long, action: PostWakeAction) = mutex.withLock {
-        val session = settings.current().postWakeSession ?: return@withLock
-        val now = System.currentTimeMillis()
-        val state = timeline(session, tasks.tasks.first(), now)
-        if (state.current?.task?.id != taskId) return@withLock
-        if (action == PostWakeAction.DEFER && !state.canDefer) return@withLock // nobody else to do first
-        settings.appendPostWakeEvent(PostWakeEvent(taskId, action, now))
+    /**
+     * "Done" / "Do it later" / "Skip for today" on [taskId]. Ignored unless that task is the current one (a stale
+     * notification tap). [atMillis] is when the user acted: the screen shows the change at once and passes its own
+     * time, so what it showed and what is saved are the same event. True when the event was recorded.
+     */
+    suspend fun act(taskId: Long, action: PostWakeAction, atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val state = timeline(session, tasks.tasks.first(), atMillis)
+        if (state.current?.task?.id != taskId) return@withLock false
+        if (action == PostWakeAction.DEFER && !state.canDefer) return@withLock false // nobody else to do first
+        settings.appendPostWakeEvent(PostWakeEvent(taskId, action, atMillis))
         refreshLocked()
+        true
     }
 
     /**
      * The user begins [targetId] without finishing the current activity: that one is paused and [targetId] is
-     * current at once. Ignored unless [targetId] is still waiting.
+     * current at once. Ignored unless [targetId] is still waiting. [atMillis] and the result as in [act].
      */
-    suspend fun start(targetId: Long) = mutex.withLock {
-        val session = settings.current().postWakeSession ?: return@withLock
-        val now = System.currentTimeMillis()
-        val state = timeline(session, tasks.tasks.first(), now)
-        val current = state.current ?: return@withLock
-        if (current.task.id == targetId) return@withLock
-        if (state.steps.none { it.task.id == targetId && it.status == StepStatus.UPCOMING }) return@withLock
-        settings.appendPostWakeEvent(PostWakeEvent(current.task.id, PostWakeAction.START, now, targetId))
+    suspend fun start(targetId: Long, atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val state = timeline(session, tasks.tasks.first(), atMillis)
+        val current = state.current ?: return@withLock false
+        if (current.task.id == targetId) return@withLock false
+        if (state.steps.none { it.task.id == targetId && it.status == StepStatus.UPCOMING }) return@withLock false
+        settings.appendPostWakeEvent(PostWakeEvent(current.task.id, PostWakeAction.START, atMillis, targetId))
         refreshLocked()
+        true
     }
 
     /** Re-reads the session and brings notification and wake-ups in line (boundary reached, boot, time change). */
