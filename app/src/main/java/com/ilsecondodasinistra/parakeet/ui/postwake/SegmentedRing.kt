@@ -297,7 +297,7 @@ private class ArcAnimator(initial: List<ArcSpec>, private var events: Int) {
 }
 
 /** The ring slides, and the list rows travel for as long. */
-const val SLIDE_MILLIS = 220
+const val SLIDE_MILLIS = 300
 
 private const val GAP_DEG = 3f
 private const val TRACK_ALPHA = 0.13f
