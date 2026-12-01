@@ -510,7 +510,7 @@ private fun FitWidth(modifier: Modifier = Modifier, content: @Composable () -> U
 
 /** "1 h 24 min", "14 min 45 s" or "45 s": words, not a clock face, for the rows of the list. */
 @Composable
-private fun durationText(millis: Long): String {
+internal fun durationText(millis: Long): String {
     val total = (millis / 1000).coerceAtLeast(0)
     val h = (total / 3600).toInt()
     val m = ((total % 3600) / 60).toInt()

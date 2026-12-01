@@ -476,17 +476,6 @@ fun PostWakeHint(onTry: () -> Unit, onDismiss: () -> Unit) {
     }
 }
 
-/** A morning is in progress: reopens the ring + list. */
-@Composable
-fun PostWakeActiveCard(onOpen: () -> Unit) {
-    Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surfaceContainer, modifier = Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.postwake_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(vertical = 12.dp))
-            TextButton(onClick = onOpen, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.postwake_open)) }
-        }
-    }
-}
-
 // ---- weekday chips (routine editor, onboarding) ---------------------------------------------------
 
 /**

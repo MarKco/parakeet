@@ -131,6 +131,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ilsecondodasinistra.parakeet.R
 import com.ilsecondodasinistra.parakeet.ui.postwake.PostWakeActivity
+import com.ilsecondodasinistra.parakeet.ui.postwake.PostWakeStrip
 import com.ilsecondodasinistra.parakeet.data.AlarmMode
 import com.ilsecondodasinistra.parakeet.data.PlanMode
 import com.ilsecondodasinistra.parakeet.domain.TaskLabels
@@ -422,7 +423,6 @@ fun MainScreen(
                     onDismiss = viewModel::dismissPostWakeHint,
                 )
             }
-            if (state.postWakeActive) PostWakeActiveCard(onOpen = openPostWake)
             // A hint from the statistics (never applied by itself: "apply" is the user's tap)
             state.suggestion?.let { s ->
                 SuggestionCard(s, onApply = viewModel::applySuggestion, onOpenStats = onOpenStats, onDismiss = { viewModel.dismissSuggestion(s.id) })
@@ -430,6 +430,7 @@ fun MainScreen(
         }
         val overview: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                PostWakeStrip(onOpen = openPostWake)
                 NextAlarmPanel(state, onResume = viewModel::resume)
                 DateRibbon(
                     days = state.ribbon,
@@ -453,6 +454,7 @@ fun MainScreen(
         // Simple mode (the pre-5.1 screen): wake-up time, exit time, what you do; the alarm status below
         val simpleOverview: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PostWakeStrip(onOpen = openPostWake)
                 SimpleHeader(state, onEditExit = { showTimePicker = true })
                 val armed = if (state.alarmMode == AlarmMode.INTERNAL) state.next else null
                 val armedWake = armed?.wakeAt
