@@ -7,7 +7,16 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.ilsecondodasinistra.parakeet.alarm.AlarmState
 import com.ilsecondodasinistra.parakeet.ui.alarm.AlarmActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import com.ilsecondodasinistra.parakeet.alarm.PostWake
+import com.ilsecondodasinistra.parakeet.data.AlarmMode
+import com.ilsecondodasinistra.parakeet.domain.PostWakeEntry
+import com.ilsecondodasinistra.parakeet.ui.postwake.PostWakeActivity
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -51,6 +60,11 @@ import kotlinx.serialization.Serializable
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     @javax.inject.Inject lateinit var syncManager: com.ilsecondodasinistra.parakeet.sync.SyncManager
+    @javax.inject.Inject lateinit var settingsRepository: com.ilsecondodasinistra.parakeet.data.SettingsRepository
+    @javax.inject.Inject lateinit var taskRepository: com.ilsecondodasinistra.parakeet.data.TaskRepository
+
+    /** The main screen is the one showing (not settings, not onboarding...): remembered when the app goes out of sight. */
+    @Volatile private var onHome = false
 
     /** Keeps the splash screen until the first state (after the one-time data migration) is ready. */
     private var ready = false
@@ -59,6 +73,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen().setKeepOnScreenCondition { !ready }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null && isLauncherStart()) openMorningInProgress()
         // Opening Parakeet while the alarm rings leads straight to the screen that stops it
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -74,10 +89,38 @@ class MainActivity : ComponentActivity() {
         setContent {
             ParakeetTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    ParakeetRoot(onReady = { ready = true })
+                    ParakeetRoot(onReady = { ready = true }, onHome = { onHome = it })
                 }
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Not tied to the activity: it may be destroyed right after, and the write must still go through
+        val home = onHome
+        val now = System.currentTimeMillis()
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { settingsRepository.setLastLeft(now, home) }
+    }
+
+    private fun isLauncherStart() = intent.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
+
+    /**
+     * A morning is in progress and the app was left on the main screen more than a minute ago: it opens on the ring
+     * and list, over the main screen (closing it leads back there). Two small local reads, before the first frame.
+     */
+    private fun openMorningInProgress() {
+        val go = runBlocking {
+            val s = settingsRepository.current()
+            val now = System.currentTimeMillis()
+            val timeline = s.postWakeSession?.let { PostWake.timeline(it, taskRepository.tasks.first(), now) }
+            PostWakeEntry.shouldOpen(
+                s.postWake.enabled, s.postWake.ring, s.alarmMode == AlarmMode.INTERNAL,
+                live = timeline != null && !timeline.allResolved && !timeline.exitDue,
+                leftOnHome = s.lastLeftOnHome, leftAt = s.lastLeftAt, nowMillis = now,
+            )
+        }
+        if (go) startActivity(Intent(this, PostWakeActivity::class.java))
     }
 }
 
@@ -94,11 +137,13 @@ class MainActivity : ComponentActivity() {
 private const val NAV_MILLIS = 320
 
 @Composable
-private fun ParakeetRoot(onReady: () -> Unit, viewModel: MainViewModel = hiltViewModel()) {
+private fun ParakeetRoot(onReady: () -> Unit, onHome: (Boolean) -> Unit, viewModel: MainViewModel = hiltViewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     LaunchedEffect(state.ready) { if (state.ready) onReady() }
     val backStack = rememberNavBackStack(MainKey)
     val onBack: () -> Unit = { if (backStack.size > 1) backStack.removeLastOrNull() }
+    val home = state.ready && !state.showOnboarding && backStack.size == 1
+    LaunchedEffect(home) { onHome(home) }
 
     when {
         !state.ready -> Box(Modifier.fillMaxSize())

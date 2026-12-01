@@ -107,6 +107,8 @@ data class Settings(
     val postWakeSession: PostWakeSession? = null,
     val snoozesUsed: Int = 0,           // snoozes taken since the current wake-up started ringing
     val dismissedSuggestions: Set<String> = emptySet(), // statistics suggestions the user closed
+    val lastLeftAt: Long = 0L,          // when the app last went out of sight (epoch millis), 0 = never recorded
+    val lastLeftOnHome: Boolean = false, // ... and whether the main screen was the one showing
 )
 
 @Singleton
@@ -160,6 +162,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val pwEvents = stringPreferencesKey("postwake_events")
         val pwLateAlerted = booleanPreferencesKey("postwake_late_alerted")
         val pwStartedAt = longPreferencesKey("postwake_started_at")
+        val lastLeftAt = longPreferencesKey("last_left_at")
+        val lastLeftOnHome = booleanPreferencesKey("last_left_on_home")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -211,6 +215,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             postWakeSession = toPostWakeSession(),
             snoozesUsed = this[Keys.snoozesUsed] ?: 0,
             dismissedSuggestions = this[Keys.dismissedSuggestions].orEmpty(),
+            lastLeftAt = this[Keys.lastLeftAt] ?: 0L,
+            lastLeftOnHome = this[Keys.lastLeftOnHome] ?: false,
         )
     }
 
@@ -356,6 +362,12 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.pwEvents] = PostWakeTimeline.encode(session.events)
         it[Keys.pwLateAlerted] = session.lateAlerted
         it[Keys.pwStartedAt] = session.startedAtMillis
+    }
+
+    /** The app went out of sight: when, and whether it was on the main screen (opening it again may lead to the morning in progress). */
+    suspend fun setLastLeft(at: Long, onHome: Boolean) = context.dataStore.edit {
+        it[Keys.lastLeftAt] = at
+        it[Keys.lastLeftOnHome] = onHome
     }
 
     suspend fun markPostWakeLateAlerted() = context.dataStore.edit { it[Keys.pwLateAlerted] = true }
