@@ -109,6 +109,7 @@ data class Settings(
     val dismissedSuggestions: Set<String> = emptySet(), // statistics suggestions the user closed
     val lastLeftAt: Long = 0L,          // when the app last went out of sight (epoch millis), 0 = never recorded
     val lastLeftOnHome: Boolean = false, // ... and whether the main screen was the one showing
+    val stripDismissedDay: Long? = null, // epoch day of the morning whose closing strip on the main screen was closed
 )
 
 @Singleton
@@ -164,6 +165,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val pwStartedAt = longPreferencesKey("postwake_started_at")
         val lastLeftAt = longPreferencesKey("last_left_at")
         val lastLeftOnHome = booleanPreferencesKey("last_left_on_home")
+        val stripDismissedDay = longPreferencesKey("postwake_strip_dismissed_day")
     }
 
     val settings: Flow<Settings> = context.dataStore.data.map { it.toSettings() }
@@ -217,6 +219,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             dismissedSuggestions = this[Keys.dismissedSuggestions].orEmpty(),
             lastLeftAt = this[Keys.lastLeftAt] ?: 0L,
             lastLeftOnHome = this[Keys.lastLeftOnHome] ?: false,
+            stripDismissedDay = this[Keys.stripDismissedDay],
         )
     }
 
@@ -369,6 +372,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.lastLeftAt] = at
         it[Keys.lastLeftOnHome] = onHome
     }
+
+    /** The user closed the "how it went" strip of the morning of [epochDay]: it stays away until the next morning. */
+    suspend fun dismissPostWakeStrip(epochDay: Long) = context.dataStore.edit { it[Keys.stripDismissedDay] = epochDay }
 
     suspend fun markPostWakeLateAlerted() = context.dataStore.edit { it[Keys.pwLateAlerted] = true }
 

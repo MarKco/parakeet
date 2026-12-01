@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -32,8 +34,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ilsecondodasinistra.parakeet.R
-import com.ilsecondodasinistra.parakeet.domain.StepStatus
+import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.TimelineState
+import com.ilsecondodasinistra.parakeet.ui.stats.morningSummaryText
+import com.ilsecondodasinistra.parakeet.ui.theme.ParakeetLime
 
 /**
  * The morning in progress, on the main screen: the same coloured bar as the ongoing notification, the activity
@@ -44,7 +48,34 @@ fun PostWakeStrip(onOpen: () -> Unit, modifier: Modifier = Modifier, viewModel: 
     val ui by viewModel.state.collectAsStateWithLifecycle()
     val timeline = ui.timeline
     if (!ui.ring || timeline == null) return
-    if (!timeline.allResolved && !timeline.exitDue) LiveStrip(timeline, onOpen, modifier)
+    val closing = ui.closing
+    val day = ui.day
+    when {
+        !timeline.allResolved && !timeline.exitDue -> LiveStrip(timeline, onOpen, modifier)
+        closing != null && day != null && day != ui.stripDismissedDay ->
+            ClosingStrip(closing, onOpen, onDismiss = { viewModel.dismissStrip(day) }, modifier)
+    }
+}
+
+/** After the morning: how it went, until it is closed with the cross (it comes back with the next morning). */
+@Composable
+private fun ClosingStrip(summary: MorningSummary, onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
+    val accent = if (summary is MorningSummary.Late) LateColor else ParakeetLime
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = accent.copy(alpha = 0.16f),
+        modifier = modifier.fillMaxWidth().clickable(onClickLabel = stringResource(R.string.postwake_open), onClick = onOpen),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                morningSummaryText(summary), style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+            )
+            IconButton(onClick = onDismiss) {
+                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_postwake_strip_close))
+            }
+        }
+    }
 }
 
 @Composable
