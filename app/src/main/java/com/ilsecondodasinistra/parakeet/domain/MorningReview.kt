@@ -6,6 +6,8 @@ sealed interface TaskVerdict {
     data object OnTime : TaskVerdict
     data class Over(val delta: Int) : TaskVerdict
     data object Skipped : TaskVerdict
+    /** Done, but not timed: put right afterwards by the user. */
+    data object Unrecorded : TaskVerdict
 
     /** Not touched (or still running at the exit): its time is not known. */
     data object Untouched : TaskVerdict
@@ -40,6 +42,7 @@ object MorningReview {
 
     fun verdict(t: LogTask): TaskVerdict = when {
         t.status == LogTask.SKIPPED -> TaskVerdict.Skipped
+        t.status == LogTask.DONE && t.actualMin == null -> TaskVerdict.Unrecorded
         t.actualMin == null -> TaskVerdict.Untouched
         t.actualMin < t.plannedMin -> TaskVerdict.Early(t.actualMin - t.plannedMin)
         t.actualMin > t.plannedMin -> TaskVerdict.Over(t.actualMin - t.plannedMin)

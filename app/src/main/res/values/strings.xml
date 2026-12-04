@@ -490,6 +490,8 @@
     <string name="review_over">%1$d min over</string>
     <string name="review_skipped">skipped</string>
     <string name="review_untouched">not touched</string>
+    <string name="review_unrecorded">done</string>
+    <string name="detail_task_done_untimed">%1$d min · done</string>
     <string name="review_vs_better">%1$d min better than usual at the exit (usual delay %2$d min)</string>
     <string name="review_vs_worse">%1$d min worse than usual at the exit (usual delay %2$d min)</string>
     <string name="review_vs_same">As usual at the exit (usual delay %1$d min)</string>

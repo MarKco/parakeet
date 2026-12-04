@@ -286,6 +286,7 @@ private fun MorningDetail(log: MorningLog, onClose: () -> Unit) {
                         when {
                             t.actualMin != null -> stringResource(R.string.stats_task_row, t.plannedMin, t.actualMin)
                             t.status == LogTask.SKIPPED -> stringResource(R.string.detail_task_skipped, t.plannedMin)
+                            t.status == LogTask.DONE -> stringResource(R.string.detail_task_done_untimed, t.plannedMin)
                             else -> stringResource(R.string.detail_task_open, t.plannedMin)
                         },
                         style = MaterialTheme.typography.bodySmall,

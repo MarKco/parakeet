@@ -86,6 +86,7 @@ private fun TaskLine(t: ReviewTask) {
         TaskVerdict.OnTime -> stringResource(R.string.review_on_time) to MaterialTheme.colorScheme.onSurfaceVariant
         is TaskVerdict.Over -> stringResource(R.string.review_over, v.delta) to LateColor
         TaskVerdict.Skipped -> stringResource(R.string.review_skipped) to MaterialTheme.colorScheme.onSurfaceVariant
+        TaskVerdict.Unrecorded -> stringResource(R.string.review_unrecorded) to MaterialTheme.colorScheme.onSurfaceVariant
         TaskVerdict.Untouched -> stringResource(R.string.review_untouched) to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Row(verticalAlignment = Alignment.Top, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {

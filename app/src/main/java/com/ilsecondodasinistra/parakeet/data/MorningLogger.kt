@@ -4,6 +4,7 @@ import com.ilsecondodasinistra.parakeet.alarm.PostWake
 import com.ilsecondodasinistra.parakeet.domain.LogOutcome
 import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningLogBuilder
+import com.ilsecondodasinistra.parakeet.domain.MorningRectify
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
 import com.ilsecondodasinistra.parakeet.domain.Task
 import kotlinx.coroutines.flow.first
@@ -55,6 +56,20 @@ class MorningLogger @Inject constructor(
         val closed = MorningLogBuilder.close(base, state) { uids[it]?.takeIf(String::isNotEmpty) } ?: return@withLock false
         if (existing != null && existing.toDomain().copy(updatedAt = 0) == closed.copy(updatedAt = 0)) return@withLock false
         dao.put(closed.toEntity(existing?.summaryNotified ?: false, clock.millis()))
+        true
+    }
+
+    /**
+     * The user puts the morning of [epochDay] right: see [MorningRectify.apply]. False when there is nothing to put right
+     * (no such morning, not followed, too old, or already as said).
+     */
+    suspend fun rectify(epochDay: Long, leftAtMillis: Long?, doneUids: Set<String>, todayEpochDay: Long): Boolean = mutex.withLock {
+        val row = dao.byDay(epochDay) ?: return@withLock false
+        val log = row.toDomain()
+        if (!MorningRectify.canRectify(log, todayEpochDay)) return@withLock false
+        val fixed = MorningRectify.apply(log, leftAtMillis, doneUids)
+        if (fixed.copy(updatedAt = 0) == log.copy(updatedAt = 0)) return@withLock false
+        dao.put(fixed.toEntity(row.summaryNotified, clock.millis()))
         true
     }
 
