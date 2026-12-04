@@ -60,7 +60,7 @@ class PostWakeViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     tasks: TaskRepository,
     private val postWake: PostWake,
-    morningLogger: MorningLogger,
+    private val morningLogger: MorningLogger,
 ) : ViewModel() {
 
     /**
@@ -99,6 +99,11 @@ class PostWakeViewModel @Inject constructor(
         val state = MorningLogBuilder.settle(now, session.exitAtMillis) { PostWake.timeline(session, catalog, it) }
         if (!state.allResolved && !state.exitDue) return null
         return MorningLogBuilder.close(MorningLog(0, 0, null, 0, null, null), state) { null }?.let(MorningSummary::of)
+    }
+
+    /** The user puts the morning right with the sheet (see [MorningRectify]). */
+    fun rectify(epochDay: Long, leftAtMillis: Long?, doneUids: Set<String>) {
+        viewModelScope.launch { morningLogger.rectify(epochDay, leftAtMillis, doneUids, java.time.LocalDate.now().toEpochDay()) }
     }
 
     /** "I did make it": see [PostWake.confirmOnTime]. */

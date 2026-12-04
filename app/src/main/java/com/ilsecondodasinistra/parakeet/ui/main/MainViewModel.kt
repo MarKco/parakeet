@@ -281,6 +281,11 @@ class MainViewModel @Inject constructor(
         )
     }
 
+    /** The user puts a morning of the last days right (see [MorningRectify]). */
+    fun rectify(epochDay: Long, leftAtMillis: Long?, doneUids: Set<String>) {
+        viewModelScope.launch { morningLogger.rectify(epochDay, leftAtMillis, doneUids, LocalDate.now(clock).toEpochDay()) }
+    }
+
     fun dismissSuggestion(id: String) { viewModelScope.launch { settings.dismissSuggestion(id) } }
 
     /** The user tapped "Apply" on an Extend suggestion: the one change the statistics ever make, and only on request. */

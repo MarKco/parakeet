@@ -492,6 +492,15 @@
     <string name="review_over">%1$d min over</string>
     <string name="review_skipped">skipped</string>
     <string name="review_untouched">not touched</string>
+    <string name="rectify_action">Put right</string>
+    <string name="rectify_title">How did it really go?</string>
+    <string name="rectify_left">I left</string>
+    <string name="rectify_on_time">On time · %1$s</string>
+    <string name="rectify_plus">+%1$d min</string>
+    <string name="rectify_other">Other…</string>
+    <string name="rectify_at">At %1$s</string>
+    <string name="rectify_done_too">I also did</string>
+    <string name="rectify_save">Save</string>
     <string name="review_unrecorded">done</string>
     <string name="detail_task_done_untimed">%1$d min · done</string>
     <string name="review_vs_better">%1$d min better than usual at the exit (usual delay %2$d min)</string>

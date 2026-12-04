@@ -22,6 +22,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ilsecondodasinistra.parakeet.R
 import com.ilsecondodasinistra.parakeet.domain.MorningLog
+import com.ilsecondodasinistra.parakeet.domain.MorningRectify
 import com.ilsecondodasinistra.parakeet.domain.MorningReview
 import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.Review
@@ -33,6 +34,7 @@ import com.ilsecondodasinistra.parakeet.ui.stats.clock
 import com.ilsecondodasinistra.parakeet.ui.stats.morningSummaryText
 import com.ilsecondodasinistra.parakeet.ui.theme.ParakeetLime
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -40,7 +42,7 @@ import java.time.ZoneId
  * time, how it compares with the usual mornings, and the way to the statistics.
  */
 @Composable
-fun MorningReviewCard(log: MorningLog, all: List<MorningLog>, onOpenStats: () -> Unit, modifier: Modifier = Modifier) {
+fun MorningReviewCard(log: MorningLog, all: List<MorningLog>, onOpenStats: () -> Unit, onRectify: (MorningLog) -> Unit = {}, modifier: Modifier = Modifier) {
     val review = remember(log, all) { MorningReview.of(log, all) }
     val zone = ZoneId.systemDefault()
     fun time(ms: Long?) = ms?.let { val t = Instant.ofEpochMilli(it).atZone(zone).toLocalTime(); clock(t.hour * 60 + t.minute) }.orEmpty()
@@ -74,6 +76,9 @@ fun MorningReviewCard(log: MorningLog, all: List<MorningLog>, onOpenStats: () ->
             }
             Row(Modifier.fillMaxWidth()) {
                 TextButton(onClick = onOpenStats, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.sugg_open_stats)) }
+                if (remember(log) { MorningRectify.canRectify(log, LocalDate.now().toEpochDay()) }) {
+                    TextButton(onClick = { onRectify(log) }, modifier = Modifier.heightIn(min = 48.dp)) { Text(stringResource(R.string.rectify_action)) }
+                }
             }
         }
     }

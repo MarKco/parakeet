@@ -183,6 +183,8 @@ fun MainScreen(
     val resources = LocalResources.current
     var showTimePicker by rememberSaveable { mutableStateOf(false) }
     var showAddDialog by rememberSaveable { mutableStateOf(false) }
+    // The morning being put right (epoch day), if the sheet is open
+    var rectifyDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var showRoutineSheet by rememberSaveable { mutableStateOf(false) }
     var showPause by rememberSaveable { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -466,7 +468,7 @@ fun MainScreen(
                 // Simple mode has no day to open: today's morning, once it is in the history, is shown here
                 if (!state.postWakeActive) {
                     state.logs.firstOrNull { it.epochDay == state.now.toLocalDate().toEpochDay() && it.followed }?.let {
-                        MorningReviewCard(it, state.logs, onOpenStats)
+                        MorningReviewCard(it, state.logs, onOpenStats, onRectify = { l -> rectifyDay = l.epochDay })
                     }
                 }
                 state.clockAlarm?.let { ClockStatusCard(it, viewModel::cancelClockAlarm) }
@@ -484,7 +486,7 @@ fun MainScreen(
                     state.logs.firstOrNull { it.epochDay == day.date.toEpochDay() }?.takeUnless { state.postWakeActive && day.date == today }
                 } else null
                 if (review != null) {
-                    item(key = "review") { MorningReviewCard(review, state.logs, onOpenStats) }
+                    item(key = "review") { MorningReviewCard(review, state.logs, onOpenStats, onRectify = { l -> rectifyDay = l.epochDay }) }
                 }
                 if (day.rings && !day.rung && day.exitTime != null) {
                     item(key = "exit") {
@@ -582,6 +584,15 @@ fun MainScreen(
         }
     }
 
+    rectifyDay?.let { d ->
+        state.logs.firstOrNull { it.epochDay == d }?.let { log ->
+            com.ilsecondodasinistra.parakeet.ui.RectifySheet(
+                log,
+                onSave = { leftAt, done -> viewModel.rectify(d, leftAt, done) },
+                onDismiss = { rectifyDay = null },
+            )
+        }
+    }
     if (showTimePicker && simple) {
         TimePickerDialog(
             initial = state.simpleExit ?: LocalTime.of(8, 0),

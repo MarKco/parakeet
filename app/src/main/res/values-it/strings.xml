@@ -478,6 +478,15 @@
     <string name="review_over">sforata di %1$d min</string>
     <string name="review_skipped">saltata</string>
     <string name="review_untouched">non toccata</string>
+    <string name="rectify_action">Rettifica</string>
+    <string name="rectify_title">Com\'è andata davvero?</string>
+    <string name="rectify_left">Sono uscito</string>
+    <string name="rectify_on_time">In orario · %1$s</string>
+    <string name="rectify_plus">+%1$d min</string>
+    <string name="rectify_other">Altro…</string>
+    <string name="rectify_at">Alle %1$s</string>
+    <string name="rectify_done_too">Ho fatto anche</string>
+    <string name="rectify_save">Salva</string>
     <string name="review_unrecorded">fatta</string>
     <string name="detail_task_done_untimed">%1$d min · fatta</string>
     <string name="review_vs_better">%1$d min meglio del solito all\'uscita (ritardo medio %2$d min)</string>

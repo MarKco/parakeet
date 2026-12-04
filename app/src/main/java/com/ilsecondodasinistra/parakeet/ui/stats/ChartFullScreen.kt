@@ -233,14 +233,24 @@ private fun BarsFull(logs: List<MorningLog>, late: Boolean) {
 /** The chart on the left, the detail of the tapped morning on the side away from the tap so the finger never covers it. */
 @Composable
 private fun ChartWithDetail(
-    logs: List<MorningLog>, selected: Int, along: Float, onDrop: (Int, Float) -> Unit, chart: @Composable () -> Unit,
+    logs: List<MorningLog>, selected: Int, along: Float, onDrop: (Int, Float) -> Unit,
+    viewModel: StatsViewModel = hiltViewModel(), chart: @Composable () -> Unit,
 ) {
+    // The morning being put right (epoch day), if the sheet is open
+    var rectifyDay by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
     Box(Modifier.fillMaxSize()) {
         chart()
         logs.getOrNull(selected)?.let { log ->
             Box(Modifier.align(if (along > 0.5f) Alignment.TopStart else Alignment.TopEnd).padding(start = 48.dp, end = 12.dp, top = 4.dp)) {
-                MorningDetail(log, onClose = { onDrop(-1, 0f) })
+                MorningDetail(log, onClose = { onDrop(-1, 0f) }, onRectify = { rectifyDay = log.epochDay })
             }
+        }
+    }
+    rectifyDay?.let { d ->
+        logs.firstOrNull { it.epochDay == d }?.let { log ->
+            com.ilsecondodasinistra.parakeet.ui.RectifySheet(
+                log, onSave = { leftAt, done -> viewModel.rectify(d, leftAt, done) }, onDismiss = { rectifyDay = null },
+            )
         }
     }
 }
@@ -259,7 +269,7 @@ fun morningSummaryText(s: MorningSummary): String = when (s) {
 }
 
 @Composable
-private fun MorningDetail(log: MorningLog, onClose: () -> Unit) {
+private fun MorningDetail(log: MorningLog, onClose: () -> Unit, onRectify: () -> Unit) {
     val zone = ZoneId.systemDefault()
     fun time(ms: Long?) = ms?.let { val t = Instant.ofEpochMilli(it).atZone(zone).toLocalTime(); clock(t.hour * 60 + t.minute) }.orEmpty()
     Surface(
@@ -278,6 +288,9 @@ private fun MorningDetail(log: MorningLog, onClose: () -> Unit) {
             }
             MorningSummary.of(log)?.let {
                 Text(morningSummaryText(it), style = MaterialTheme.typography.bodyMedium, color = if (log.late) LateColor else MaterialTheme.colorScheme.onSurface)
+            }
+            if (androidx.compose.runtime.remember(log) { com.ilsecondodasinistra.parakeet.domain.MorningRectify.canRectify(log, LocalDate.now().toEpochDay()) }) {
+                androidx.compose.material3.TextButton(onClick = onRectify) { Text(stringResource(R.string.rectify_action)) }
             }
             log.tasks.forEach { t ->
                 Row(Modifier.padding(top = 4.dp, end = 10.dp)) {

@@ -64,6 +64,11 @@ class StatsViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), StatsUi())
 
+    /** The user puts a morning of the last days right (see [MorningRectify]). */
+    fun rectify(epochDay: Long, leftAtMillis: Long?, doneUids: Set<String>) {
+        viewModelScope.launch { logger.rectify(epochDay, leftAtMillis, doneUids, LocalDate.now().toEpochDay()) }
+    }
+
     fun setPeriod(days: Int) { period.update { days } }
 
     fun dismiss(id: String) { viewModelScope.launch { settings.dismissSuggestion(id) } }

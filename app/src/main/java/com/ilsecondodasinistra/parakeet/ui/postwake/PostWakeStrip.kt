@@ -19,8 +19,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -34,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ilsecondodasinistra.parakeet.R
+import com.ilsecondodasinistra.parakeet.ui.RectifySheet
 import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.TimelineState
 import com.ilsecondodasinistra.parakeet.ui.stats.morningSummaryText
@@ -50,16 +55,21 @@ fun PostWakeStrip(onOpen: () -> Unit, modifier: Modifier = Modifier, viewModel: 
     if (!ui.ring || timeline == null) return
     val closing = ui.closing
     val day = ui.day
+    var sheet by rememberSaveable { mutableStateOf(false) }
     when {
         !timeline.allResolved && !timeline.exitDue -> LiveStrip(timeline, onOpen, modifier)
         closing != null && day != null && day != ui.stripDismissedDay ->
-            ClosingStrip(closing, onOpen, onDismiss = { viewModel.dismissStrip(day) }, modifier)
+            ClosingStrip(closing, onOpen, onDismiss = { viewModel.dismissStrip(day) }, onRectify = if (ui.canRectify) ({ sheet = true }) else null, modifier)
+    }
+    val log = ui.log
+    if (sheet && log != null) {
+        RectifySheet(log, onSave = { leftAt, done -> viewModel.rectify(log.epochDay, leftAt, done) }, onDismiss = { sheet = false })
     }
 }
 
 /** After the morning: how it went, until it is closed with the cross (it comes back with the next morning). */
 @Composable
-private fun ClosingStrip(summary: MorningSummary, onOpen: () -> Unit, onDismiss: () -> Unit, modifier: Modifier) {
+private fun ClosingStrip(summary: MorningSummary, onOpen: () -> Unit, onDismiss: () -> Unit, onRectify: (() -> Unit)?, modifier: Modifier) {
     val accent = if (summary is MorningSummary.Late) LateColor else ParakeetLime
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -71,6 +81,7 @@ private fun ClosingStrip(summary: MorningSummary, onOpen: () -> Unit, onDismiss:
                 morningSummaryText(summary), style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f).padding(vertical = 12.dp),
             )
+            if (onRectify != null) TextButton(onClick = onRectify) { Text(stringResource(R.string.rectify_action)) }
             IconButton(onClick = onDismiss) {
                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.cd_postwake_strip_close))
             }
