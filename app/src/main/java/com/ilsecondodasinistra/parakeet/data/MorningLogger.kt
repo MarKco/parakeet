@@ -63,7 +63,7 @@ class MorningLogger @Inject constructor(
      * The user puts the morning of [epochDay] right: see [MorningRectify.apply]. False when there is nothing to put right
      * (no such morning, not followed, too old, or already as said).
      */
-    suspend fun rectify(epochDay: Long, leftAtMillis: Long?, doneUids: Set<String>, todayEpochDay: Long): Boolean = mutex.withLock {
+    suspend fun rectify(epochDay: Long, leftAtMillis: Long?, doneUids: Set<String>?, todayEpochDay: Long): Boolean = mutex.withLock {
         val row = dao.byDay(epochDay) ?: return@withLock false
         val log = row.toDomain()
         if (!MorningRectify.canRectify(log, todayEpochDay)) return@withLock false

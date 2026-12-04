@@ -18,16 +18,16 @@ object MorningRectify {
     fun openTasks(log: MorningLog): List<LogTask> = log.tasks.filter { it.status == LogTask.OPEN }
 
     /**
-     * [log] as it was after all: the activities of [doneUids] that were open are done, and the morning ended when the
+     * [log] as it was after all: the activities of [doneUids] (null = all of them) that were open are done, and the morning ended when the
      * user left, [leftAtMillis] (null or before the exit = on time, at the exit). The result is final: the live
      * session does not close it again.
      */
-    fun apply(log: MorningLog, leftAtMillis: Long?, doneUids: Set<String>): MorningLog {
+    fun apply(log: MorningLog, leftAtMillis: Long?, doneUids: Set<String>?): MorningLog {
         val exit = log.exitAtMillis ?: return log
         val leftAt = maxOf(leftAtMillis ?: exit, exit)
         val late = leftAt - exit
         return log.copy(
-            tasks = log.tasks.map { if (it.status == LogTask.OPEN && it.uid in doneUids) it.copy(status = LogTask.DONE, actualMin = null) else it },
+            tasks = log.tasks.map { if (it.status == LogTask.OPEN && (doneUids == null || it.uid in doneUids)) it.copy(status = LogTask.DONE, actualMin = null) else it },
             outcome = if (late > 0) LogOutcome.LATE else LogOutcome.ON_TIME,
             lateMillis = late,
             finishedAtMillis = leftAt,

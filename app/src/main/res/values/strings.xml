@@ -332,6 +332,8 @@
     <string name="postwake_hint_action">Try it</string>
     <string name="postwake_hint_dismiss">No thanks</string>
     <string name="postwake_open">Open</string>
+    <string name="postwake_on_time_action">All done, left on time</string>
+    <string name="postwake_on_time_button">I did everything, I left on time</string>
     <string name="task_add_continue">Add another</string>
     <string name="task_added">Added: %1$s</string>
     <string name="postwake_skip">Skip today</string>

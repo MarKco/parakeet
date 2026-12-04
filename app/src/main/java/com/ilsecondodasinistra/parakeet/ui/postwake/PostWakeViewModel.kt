@@ -3,11 +3,13 @@ package com.ilsecondodasinistra.parakeet.ui.postwake
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ilsecondodasinistra.parakeet.alarm.PostWake
+import com.ilsecondodasinistra.parakeet.data.MorningLogger
 import com.ilsecondodasinistra.parakeet.data.PostWakeSession
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
 import com.ilsecondodasinistra.parakeet.data.TaskRepository
 import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningLogBuilder
+import com.ilsecondodasinistra.parakeet.domain.MorningRectify
 import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
@@ -43,6 +45,12 @@ data class PostWakeUi(
     val closing: MorningSummary? = null,
     /** Epoch day of the morning whose closing strip was closed by the user. */
     val stripDismissedDay: Long? = null,
+    /** The saved log of the session's morning, if it is closed: what the summary is read from once the user may have put it right. */
+    val log: MorningLog? = null,
+    /** The morning can be put right: exit passed with activities open, and the saved morning says so. */
+    val canRectify: Boolean = false,
+    /** ... and some activity is still open in it: the "I did make it" shortcut makes sense. */
+    val canConfirm: Boolean = false,
 )
 
 private data class Source(val session: PostWakeSession?, val summary: Boolean, val ring: Boolean, val dismissedDay: Long?)
@@ -52,6 +60,7 @@ class PostWakeViewModel @Inject constructor(
     private val settingsRepository: SettingsRepository,
     tasks: TaskRepository,
     private val postWake: PostWake,
+    morningLogger: MorningLogger,
 ) : ViewModel() {
 
     /**
@@ -67,17 +76,21 @@ class PostWakeViewModel @Inject constructor(
         tasks.tasks,
         ticker,
         pending,
-    ) { (savedSession, summary, ring, dismissedDay), catalog, tick, unsaved ->
+        morningLogger.logs,
+    ) { (savedSession, summary, ring, dismissedDay), catalog, tick, unsaved, logs ->
         // The saved session plus what is not saved yet (of this session only: an older one's leftovers do not count)
         val extra = savedSession?.let { s -> unsaved.filter { it !in s.events && it.atMillis >= s.startedAtMillis } }.orEmpty()
         val session = if (extra.isEmpty()) savedSession else savedSession?.copy(events = savedSession.events + extra)
         // An event is never in the future of the clock the timeline is read at
         val now = maxOf(tick, extra.maxOfOrNull { it.atMillis } ?: 0L)
         val demo = session != null && session.msPerMinute != PostWakeTimeline.MINUTE_MILLIS
+        val log = if (session == null || demo) null else logs.firstOrNull { it.epochDay == session.day && it.followed }
         PostWakeUi(
             session?.let { PostWake.timeline(it, catalog, now) }, ready = true, summary = summary, ring = ring,
-            day = session?.day, demo = demo, closing = if (session == null || demo || !summary) null else closing(session, catalog, now),
-            stripDismissedDay = dismissedDay,
+            day = session?.day, demo = demo, closing = if (session == null || demo || !summary) null else log?.let(MorningSummary::of) ?: closing(session, catalog, now),
+            stripDismissedDay = dismissedDay, log = log,
+            canRectify = log != null && MorningRectify.canRectify(log, java.time.LocalDate.now().toEpochDay()),
+            canConfirm = log != null && MorningRectify.canRectify(log, java.time.LocalDate.now().toEpochDay()) && MorningRectify.openTasks(log).isNotEmpty(),
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PostWakeUi())
 
@@ -86,6 +99,11 @@ class PostWakeViewModel @Inject constructor(
         val state = MorningLogBuilder.settle(now, session.exitAtMillis) { PostWake.timeline(session, catalog, it) }
         if (!state.allResolved && !state.exitDue) return null
         return MorningLogBuilder.close(MorningLog(0, 0, null, 0, null, null), state) { null }?.let(MorningSummary::of)
+    }
+
+    /** "I did make it": see [PostWake.confirmOnTime]. */
+    fun confirmOnTime() {
+        viewModelScope.launch { postWake.confirmOnTime() }
     }
 
     /** Close the "how it went" strip of the morning on screen. */

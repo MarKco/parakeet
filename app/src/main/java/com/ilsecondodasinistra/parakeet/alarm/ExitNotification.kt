@@ -16,10 +16,13 @@ import com.ilsecondodasinistra.parakeet.MainActivity
 import com.ilsecondodasinistra.parakeet.R
 import com.ilsecondodasinistra.parakeet.data.AlarmMode
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
+import com.ilsecondodasinistra.parakeet.data.TaskRepository
+import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -125,6 +128,7 @@ class ExitNotificationScheduler @Inject constructor(@ApplicationContext private 
 @AndroidEntryPoint
 class ExitAlarmReceiver : BroadcastReceiver() {
     @Inject lateinit var settings: SettingsRepository
+    @Inject lateinit var tasks: TaskRepository
 
     override fun onReceive(context: Context, intent: Intent) {
         val pending = goAsync()
@@ -137,7 +141,12 @@ class ExitAlarmReceiver : BroadcastReceiver() {
                         context, 0, Intent(context, MainActivity::class.java),
                         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                     )
-                    val notification = NotificationCompat.Builder(context, Notifications.CHANNEL_EXIT)
+                    // Leaving with activities still open: one tap says they were all done in time
+                    val openAtExit = current.postWake.enabled && current.postWakeSession?.let { session ->
+                        session.msPerMinute == PostWakeTimeline.MINUTE_MILLIS &&
+                            !PostWake.timeline(session, tasks.tasks.first(), System.currentTimeMillis()).allResolved
+                    } == true
+                    val builder = NotificationCompat.Builder(context, Notifications.CHANNEL_EXIT)
                         .setSmallIcon(R.drawable.ic_stat_parakeet)
                         .setContentTitle(context.getString(R.string.notification_exit_title))
                         .setContentText(text)
@@ -146,9 +155,16 @@ class ExitAlarmReceiver : BroadcastReceiver() {
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true)
                         .setContentIntent(open)
-                        .build()
+                    if (openAtExit) {
+                        val onTime = PendingIntent.getBroadcast(
+                            context, PostWake.RC_ON_TIME,
+                            Intent(context, PostWakeReceiver::class.java).setAction(PostWake.ACTION_ON_TIME),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        )
+                        builder.addAction(0, context.getString(R.string.postwake_on_time_action), onTime)
+                    }
                     @Suppress("MissingPermission") // checked by Notifications.canPost
-                    NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+                    NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())
                 }
             } finally {
                 pending.finish()
@@ -156,7 +172,7 @@ class ExitAlarmReceiver : BroadcastReceiver() {
         }
     }
 
-    private companion object {
+    companion object {
         const val NOTIFICATION_ID = 1
     }
 }

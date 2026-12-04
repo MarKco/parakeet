@@ -179,6 +179,20 @@ class PostWake @Inject constructor(
         true
     }
 
+    /**
+     * "I did make it": the exit has passed with activities still open, and the user says they were all done in time.
+     * The morning closes on time (see [MorningLogger.rectify]); the activities are done without a duration.
+     */
+    suspend fun confirmOnTime(): Boolean = mutex.withLock {
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val now = System.currentTimeMillis()
+        // The row of the morning may not be closed yet (the exit has only just passed): close it as it stood
+        runCatching { morningLogger.close(session, tasks.tasks.first(), now) }
+        val done = morningLogger.rectify(session.day, null, null, LocalDate.now().toEpochDay())
+        if (done) refreshLocked()
+        done
+    }
+
     /** Re-reads the session and brings notification and wake-ups in line (boundary reached, boot, time change). */
     suspend fun refresh() = mutex.withLock { refreshLocked() }
 
@@ -382,6 +396,7 @@ class PostWake @Inject constructor(
         const val ACTION_DONE = "com.ilsecondodasinistra.parakeet.POSTWAKE_DONE"
         const val ACTION_LATER = "com.ilsecondodasinistra.parakeet.POSTWAKE_LATER"
         const val ACTION_SKIP = "com.ilsecondodasinistra.parakeet.POSTWAKE_SKIP"
+        const val ACTION_ON_TIME = "com.ilsecondodasinistra.parakeet.POSTWAKE_ON_TIME"
         const val EXTRA_TASK = "task"
         private const val NOTIFICATION_ID = 20
         private const val RC_TICK = 20
@@ -389,6 +404,7 @@ class PostWake @Inject constructor(
         private const val RC_LATER = 22
         private const val RC_OPEN = 23
         private const val RC_SKIP = 24
+        const val RC_ON_TIME = 25
         private const val ALERT_ID = 21
         private const val SUMMARY_ID = 22
         private const val SUMMARY_TIMEOUT_MILLIS = 6 * 3600_000L
@@ -439,6 +455,10 @@ class PostWakeReceiver : BroadcastReceiver() {
                     PostWake.ACTION_DONE -> postWake.act(taskId, PostWakeAction.DONE)
                     PostWake.ACTION_LATER -> postWake.act(taskId, PostWakeAction.DEFER)
                     PostWake.ACTION_SKIP -> postWake.act(taskId, PostWakeAction.SKIP)
+                    PostWake.ACTION_ON_TIME -> {
+                        postWake.confirmOnTime()
+                        NotificationManagerCompat.from(context).cancel(ExitAlarmReceiver.NOTIFICATION_ID)
+                    }
                     else -> postWake.refresh()
                 }
             } finally {

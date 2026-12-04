@@ -115,7 +115,8 @@ private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatSt
  */
 @Composable
 fun PostWakeScreen(
-    state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onClose: () -> Unit,
+    state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, closing: MorningSummary? = null,
+    canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     // No confetti for people who turned animations off
@@ -181,8 +182,19 @@ fun PostWakeScreen(
                 ) {
                     item(key = "ring") { RingHeader(state, callout, onLockScreen, lightHeader, onDismissCallout = { callout = null }) { ringCenter = it } }
                     if (showSummary && (state.allResolved || state.exitDue)) {
-                        MorningLogBuilder.close(MorningLog(0, 0, null, 0, null, null), state) { null }?.let(MorningSummary::of)?.let { s ->
+                        // What the saved morning says (the user may have put it right), else what this timeline says
+                        (closing ?: MorningLogBuilder.close(MorningLog(0, 0, null, 0, null, null), state) { null }?.let(MorningSummary::of))?.let { s ->
                             item(key = "summary") { SummaryCard(s) }
+                        }
+                    }
+                    // The exit passed with activities open: it may well be that they were done in time
+                    if (state.exitDue && !state.allResolved && canRectify) {
+                        item(key = "rectify") {
+                            Button(
+                                onClick = onConfirmOnTime,
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = ParakeetLime, contentColor = Color(0xFF1E290A)),
+                            ) { Text(stringResource(R.string.postwake_on_time_button)) }
                         }
                     }
                     items(state.steps, key = { it.task.id }) { step ->
