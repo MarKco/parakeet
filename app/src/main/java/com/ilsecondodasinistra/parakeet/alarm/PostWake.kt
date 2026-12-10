@@ -180,6 +180,21 @@ class PostWake @Inject constructor(
     }
 
     /**
+     * Brings back [taskId], skipped for today (by mistake): it waits again at its place. Ignored unless that task is
+     * skipped and the exit has not passed. If the morning had closed with everything resolved, it is reopened.
+     * [atMillis] and the result as in [act].
+     */
+    suspend fun revive(taskId: Long, atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val state = timeline(session, tasks.tasks.first(), atMillis)
+        if (state.exitDue || state.steps.none { it.task.id == taskId && it.status == StepStatus.SKIPPED }) return@withLock false
+        if (state.allResolved) runCatching { morningLogger.reopen(session) }
+        settings.appendPostWakeEvent(PostWakeEvent(taskId, PostWakeAction.REVIVE, atMillis))
+        refreshLocked()
+        true
+    }
+
+    /**
      * "I did make it": the exit has passed with activities still open, and the user says they were all done in time.
      * The morning closes on time (see [MorningLogger.rectify]); the activities are done without a duration.
      */

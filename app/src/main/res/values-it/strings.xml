@@ -332,6 +332,8 @@
     <string name="postwake_congrats">Complimenti, hai finito tutto e sei in anticipo!</string>
     <string name="notif_postwake_late">In ritardo · esci alle %1$s</string>
     <string name="cd_postwake_start">Inizia ora questa attività</string>
+    <string name="cd_postwake_revive">Rimetti questa attività in lista</string>
+    <string name="postwake_skipped_revive">Saltata \u00b7 tocca per rimetterla</string>
     <string name="cd_torch_on">Accendi la torcia</string>
     <string name="cd_torch_off">Spegni la torcia</string>
     <string name="cd_postwake_beyond">Non entra prima dell\'uscita</string>

@@ -133,6 +133,14 @@ class PostWakeViewModel @Inject constructor(
         record(PostWakeEvent(current.task.id, PostWakeAction.START, now, taskId)) { postWake.start(taskId, now) }
     }
 
+    /** A task skipped for today is brought back (it was skipped by mistake): it waits again at its place. */
+    fun revive(taskId: Long) {
+        val timeline = state.value.timeline ?: return
+        if (timeline.exitDue || timeline.steps.none { it.task.id == taskId && it.status == StepStatus.SKIPPED }) return
+        val now = System.currentTimeMillis()
+        record(PostWakeEvent(taskId, PostWakeAction.REVIVE, now)) { postWake.revive(taskId, now) }
+    }
+
     /** Shows [event] now and saves it; if the saving turns it down (the situation changed meanwhile) the screen goes back. */
     private fun record(event: PostWakeEvent, save: suspend () -> Boolean) {
         pending.value += event

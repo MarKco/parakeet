@@ -60,6 +60,21 @@ class MorningLogger @Inject constructor(
     }
 
     /**
+     * A morning closed with everything resolved is open again (a skipped activity was brought back): the row goes back to
+     * what it was while the morning ran, so the next closing writes it anew. Not for the rehearsal.
+     */
+    suspend fun reopen(session: PostWakeSession): Boolean = mutex.withLock {
+        if (session.msPerMinute != PostWakeTimeline.MINUTE_MILLIS) return@withLock false
+        val row = dao.byDay(session.day) ?: return@withLock false
+        if (row.finishedAtMillis == null) return@withLock false
+        dao.put(row.copy(
+            exitAtMillis = null, outcome = LogOutcome.NONE, lateMillis = 0, finishedAtMillis = null, details = "",
+            summaryNotified = false, updatedAt = clock.millis(),
+        ))
+        true
+    }
+
+    /**
      * The user puts the morning of [epochDay] right: see [MorningRectify.apply]. False when there is nothing to put right
      * (no such morning, not followed, too old, or already as said).
      */

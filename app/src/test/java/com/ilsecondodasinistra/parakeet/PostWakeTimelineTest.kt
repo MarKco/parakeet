@@ -3,6 +3,7 @@ package com.ilsecondodasinistra.parakeet
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DEFER
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DONE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.SKIP
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.REVIVE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.START
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
@@ -377,5 +378,52 @@ class PostWakeTimelineTest {
         assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
         assertTrue(PostWakeTimeline.decode(null).isEmpty())
         assertTrue(PostWakeTimeline.decode("garbage;1:X:5;a:D:1").isEmpty())
+    }
+
+    @Test fun aSkippedTaskComesBackAtItsPlaceWithItsWholeDuration() {
+        // Colazione (2) skipped at 07:15 (it was current from 07:15 after Doccia done), brought back at 07:16: Vestirsi is current
+        val t = compute(
+            at(7, 17),
+            PostWakeEvent(1, DONE, at(7, 15)), PostWakeEvent(2, SKIP, at(7, 15, 30)), PostWakeEvent(2, REVIVE, at(7, 16)),
+        )
+        // Vestirsi is current; Colazione is back in the original order, which puts it before Vestirsi (it will run after it in time)
+        assertEquals(listOf(StepStatus.DONE, StepStatus.UPCOMING, StepStatus.CURRENT), t.steps.map { it.status })
+        assertEquals(20 * minute, t.steps[1].plannedEndMillis - t.steps[1].startMillis)
+        assertFalse(t.steps[1].postponed)
+        assertEquals(3, t.eventCount) // done, skip and the revival all count
+    }
+
+    @Test fun reviveWhenEverythingWasResolvedBringsItBackAsCurrent() {
+        val t = compute(
+            at(7, 22),
+            PostWakeEvent(1, DONE, at(7, 5)), PostWakeEvent(2, DONE, at(7, 10)), PostWakeEvent(3, SKIP, at(7, 12)),
+            PostWakeEvent(3, REVIVE, at(7, 13)),
+        )
+        assertFalse(t.allResolved)
+        assertEquals(StepStatus.CURRENT, t.steps[2].status)
+        assertEquals(at(7, 12), t.steps[2].startMillis) // it picks up where the plan had ended
+        assertEquals(at(7, 22), t.steps[2].plannedEndMillis)
+    }
+
+    @Test fun reviveOfATaskThatIsNotSkippedIsIgnored() {
+        val withRevive = compute(at(7, 10), PostWakeEvent(1, REVIVE, at(7, 5)))
+        assertEquals(compute(at(7, 10)).steps.map { it.status }, withRevive.steps.map { it.status })
+        assertEquals(3, withRevive.segments.size)
+    }
+
+    @Test fun aRevivedTaskCanBeSkippedAgain() {
+        val t = compute(
+            at(7, 30),
+            PostWakeEvent(1, SKIP, at(7, 1)), PostWakeEvent(1, REVIVE, at(7, 2)),
+            PostWakeEvent(2, START, at(7, 3), 1), PostWakeEvent(1, SKIP, at(7, 4)),
+        )
+        // back in the queue it waited behind the current one, then was started and skipped again
+        assertEquals(StepStatus.SKIPPED, t.steps[0].status)
+        assertEquals(StepStatus.CURRENT, t.steps[1].status)
+    }
+
+    @Test fun reviveSurvivesEncoding() {
+        val events = listOf(PostWakeEvent(4, SKIP, 1000L), PostWakeEvent(4, REVIVE, 2000L))
+        assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
     }
 }

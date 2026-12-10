@@ -116,7 +116,7 @@ private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatSt
 @Composable
 fun PostWakeScreen(
     state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, closing: MorningSummary? = null,
-    canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onClose: () -> Unit,
+    canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit = {}, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     // No confetti for people who turned animations off
@@ -199,7 +199,7 @@ fun PostWakeScreen(
                     }
                     items(state.steps, key = { it.task.id }) { step ->
                         StepRow(
-                            step, state, onAct, onStart,
+                            step, state, onAct, onStart, onRevive,
                             Modifier.animateItem(placementSpec = tween(SLIDE_MILLIS, easing = FastOutSlowInEasing)),
                         )
                     }
@@ -369,7 +369,8 @@ private fun WaveSample(color: Color) {
 
 @Composable
 private fun StepRow(
-    step: StepState, state: TimelineState, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, modifier: Modifier = Modifier,
+    step: StepState, state: TimelineState, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val color = stepColor(step.colorIndex)
     val ink = MaterialTheme.colorScheme.onBackground
@@ -386,6 +387,9 @@ private fun StepRow(
     val beyondDescription = stringResource(R.string.cd_postwake_beyond)
     val startable = step.status == StepStatus.UPCOMING && state.currentIndex >= 0
     val startLabel = stringResource(R.string.cd_postwake_start)
+    // A skipped one can be brought back (skipped by mistake) until the exit
+    val revivable = step.status == StepStatus.SKIPPED && !state.exitDue
+    val reviveLabel = stringResource(R.string.cd_postwake_revive)
     Column(
         modifier
             .fillMaxWidth()
@@ -393,6 +397,7 @@ private fun StepRow(
             .background(fill)
             // Tapping a waiting activity starts it now: the current one is paused
             .then(if (startable) Modifier.clickable(onClickLabel = startLabel) { onStart(step.task.id) } else Modifier)
+            .then(if (revivable) Modifier.clickable(onClickLabel = reviveLabel) { onRevive(step.task.id) } else Modifier)
             .animateContentSize(tween(SLIDE_MILLIS / 2))
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
@@ -418,7 +423,7 @@ private fun StepRow(
                         if (step.postponed) R.string.postwake_postponed_from else R.string.postwake_from,
                         Instant.ofEpochMilli(step.startMillis).atZone(ZoneId.systemDefault()).format(TIME),
                     )
-                    StepStatus.SKIPPED -> stringResource(R.string.postwake_skipped)
+                    StepStatus.SKIPPED -> stringResource(if (revivable) R.string.postwake_skipped_revive else R.string.postwake_skipped)
                     else -> null
                 }
                 if (detail != null) {

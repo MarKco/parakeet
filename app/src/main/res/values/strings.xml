@@ -346,6 +346,8 @@
     <string name="postwake_congrats">Well done, you\'ve finished everything and you\'re ahead of time!</string>
     <string name="notif_postwake_late">Running late · leave at %1$s</string>
     <string name="cd_postwake_start">Start this activity now</string>
+    <string name="cd_postwake_revive">Put this activity back</string>
+    <string name="postwake_skipped_revive">Skipped \u00b7 tap to bring it back</string>
     <string name="cd_torch_on">Turn the flashlight on</string>
     <string name="cd_torch_off">Turn the flashlight off</string>
     <string name="cd_postwake_beyond">Does not fit before the exit</string>
