@@ -232,7 +232,7 @@ class MainViewModel @Inject constructor(
             logs = d.logs,
             marks = d.logs.filter { it.followed }.associate { LocalDate.ofEpochDay(it.epochDay) to it.outcome },
             suggestion = MorningStats.suggestions(d.logs, today.toEpochDay())
-                .firstOrNull { it.id !in s.dismissedSuggestions && !(simple && it is Suggestion.Weekday) },
+                .firstOrNull { it.id !in s.dismissedSuggestions && !(simple && (it is Suggestion.Weekday || it is Suggestion.Block)) },
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MainUiState())
 

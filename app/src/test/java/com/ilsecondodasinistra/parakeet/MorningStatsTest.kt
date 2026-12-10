@@ -23,7 +23,7 @@ class MorningStatsTest {
     /** A followed morning [back] days ago. */
     private fun morning(
         back: Int, late: Int = 0, breakfast: Int? = 20, snoozes: Int = 0, stopAfter: Int = 3,
-        bag: String = LogTask.DONE, routine: String = "r1", timed: Boolean? = true,
+        bag: String = LogTask.DONE, routine: String = "r1", timed: Boolean? = true, bagDuring: String? = null,
     ): MorningLog {
         val day = today - back
         val wake = millis(day, 6, 30)
@@ -33,7 +33,7 @@ class MorningStatsTest {
             listOf(
                 LogTask("shower", "Doccia", 10, 10, LogTask.DONE, timed),
                 LogTask("breakfast", "Colazione", 15, breakfast, if (breakfast == null) LogTask.OPEN else LogTask.DONE, timed),
-                LogTask("bag", "Borsa", 5, null, bag),
+                LogTask("bag", "Borsa", 5, null, bag, during = bagDuring),
             ),
         )
     }
@@ -134,6 +134,18 @@ class MorningStatsTest {
         assertTrue(csv[1].startsWith("${LocalDate.ofEpochDay(today - 1)},\"Lavoro, base\",06:30,06:33,0,late,4,"))
         assertTrue(csv[2].endsWith("Colazione,15,20,done"))
         assertTrue(csv[3].endsWith("Borsa,5,,done"))
+    }
+    @Test fun anActivityAlwaysTickedDuringAnotherGetsABlockSuggestion() {
+        val logs = (1..8).map { morning(it, bag = LogTask.DONE, bagDuring = "shower") }
+        val s = MorningStats.suggestions(logs, today).filterIsInstance<Suggestion.Block>().single()
+        assertEquals("bag", s.uid)
+        assertEquals("shower", s.hostUid)
+        assertEquals(8, s.count)
+    }
+
+    @Test fun aFewTicksDuringAnotherAreNotABlock() {
+        val logs = (1..8).map { morning(it, bagDuring = if (it <= 3) "shower" else null) }
+        assertTrue(MorningStats.suggestions(logs, today).filterIsInstance<Suggestion.Block>().isEmpty())
     }
 }
 

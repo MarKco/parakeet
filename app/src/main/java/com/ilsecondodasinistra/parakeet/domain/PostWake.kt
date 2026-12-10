@@ -52,6 +52,8 @@ data class StepState(
     val atLeave: Boolean = false,
     /** The head of the block this activity is inside (waiting for it, or done with it): it only gets a tick; the head carries the time. */
     val innerOf: Long? = null,
+    /** For a task ticked as done alongside ([alongside], not in a block): the task that was current at that moment. */
+    val during: Task? = null,
 )
 
 data class TimelineState(
@@ -312,7 +314,11 @@ object PostWakeTimeline {
                         if (waiting.isEmpty()) continue
                         queue.removeAll { it.task.id == id }
                         val at = flagged.startMillis
-                        segments.add(segments.size - 1, StepState(tasks[index], StepStatus.DONE, at, at, at, index, waiting.first().postponed, alongside = true))
+                        val host = flagged.task.takeIf { events[r].atMillis in flagged.startMillis..flagged.endMillis && flagged.status != StepStatus.UPCOMING }
+                        segments.add(
+                            segments.size - 1,
+                            StepState(tasks[index], StepStatus.DONE, at, at, at, index, waiting.first().postponed, alongside = true, during = host),
+                        )
                         finalizeInner(id, events[r].atMillis, PostWakeAction.DONE)
                     }
                     else -> Unit

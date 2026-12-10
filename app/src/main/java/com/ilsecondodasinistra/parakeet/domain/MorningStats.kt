@@ -81,6 +81,11 @@ sealed interface Suggestion {
         override val id get() = "skipped:$uid"
     }
 
+    /** The activity [uid] is ticked while [hostUid] is current in [count] of [appearances] mornings: it could be in a block with it. */
+    data class Block(val uid: String, val name: String, val hostUid: String, val hostName: String, val count: Int, val appearances: Int) : Suggestion {
+        override val id get() = "block:$uid:$hostUid"
+    }
+
     /** Between the alarm and Stop pass [avgLostMinutes] minutes on average. */
     data class Snoozing(val avgLostMinutes: Int) : Suggestion {
         override val id get() = "snoozing:${avgLostMinutes / 5 * 5}"
@@ -93,6 +98,9 @@ object MorningStats {
     const val MIN_MORNINGS = 7
     const val MIN_OBSERVATIONS = 4
     const val SUGGESTION_WINDOW_DAYS = 60
+
+    /** Mornings an activity must be ticked during the same other one before a block is suggested. */
+    const val BLOCK_MIN_MORNINGS = 5
 
     fun compute(logs: List<MorningLog>, zone: ZoneId = ZoneId.systemDefault()): Stats {
         val sorted = logs.sortedBy { it.epochDay }
@@ -191,6 +199,14 @@ object MorningStats {
             if (rows.size >= 5 && skipped * 10 >= rows.size * 6) {
                 out += Suggestion.Skipped(uid, rows.maxByOrNull { it.first.epochDay }!!.second.name, skipped, rows.size)
             }
+        }
+        // 3b. An activity that is almost always ticked while another one is current: they are done together
+        for ((uid, rows) in recent.flatMap { l -> l.tasks.map { l to it } }.groupBy { it.second.uid }) {
+            val withHost = rows.filter { it.second.during != null }
+            val host = withHost.groupBy { it.second.during!! }.maxByOrNull { it.value.size } ?: continue
+            if (host.value.size < BLOCK_MIN_MORNINGS || host.value.size * 10 < rows.size * 6) continue
+            val hostName = recent.flatMap { it.tasks }.lastOrNull { it.uid == host.key }?.name ?: continue
+            out += Suggestion.Block(uid, rows.maxByOrNull { it.first.epochDay }!!.second.name, host.key, hostName, host.value.size, rows.size)
         }
         // 4. Time that goes between the alarm and Stop
         val lost = recent.mapNotNull { it.lostMinutes }

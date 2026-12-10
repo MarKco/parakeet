@@ -333,9 +333,12 @@ class PostWake @Inject constructor(
                 next != null -> context.getString(R.string.notif_postwake_text_next, next.task.name, exitTime)
                 else -> context.getString(R.string.notif_postwake_text, exitTime)
             }
+            // "(+1)": activities of its block still waiting to be ticked
+            val pendingInner = state.steps.count { it.innerOf == current.task.id && it.status == StepStatus.UPCOMING }
+            val withInner = if (pendingInner > 0) " (+$pendingInner)" else ""
             // The accent (small icon, buttons) is the colour of this activity's arc: the same colour on the bar
             builder.setColor(RoutineColors[current.colorIndex % RoutineColors.size])
-                .setContentTitle(boldTitle(context.getString(R.string.notif_postwake_title_now, current.task.name)))
+                .setContentTitle(boldTitle(context.getString(R.string.notif_postwake_title_now, current.task.name + withInner)))
                 .setContentText(text)
                 .setShowWhen(true).setWhen(current.plannedEndMillis).setUsesChronometer(true).setChronometerCountDown(!current.overrun)
                 .addAction(0, context.getString(R.string.postwake_done), action(ACTION_DONE, RC_DONE, current.task.id))

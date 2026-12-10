@@ -57,7 +57,7 @@ class StatsViewModel @Inject constructor(
             loaded = true, periodDays = days, total = logs.size,
             stats = MorningStats.compute(shown),
             logs = shown.sortedBy { it.epochDay },
-            suggestions = MorningStats.suggestions(logs, today).filter { s.planMode != PlanMode.SIMPLE || it !is Suggestion.Weekday },
+            suggestions = MorningStats.suggestions(logs, today).filter { s.planMode != PlanMode.SIMPLE || (it !is Suggestion.Weekday && it !is Suggestion.Block) },
             dismissed = s.dismissedSuggestions,
             todayEpochDay = today,
             simple = s.planMode == PlanMode.SIMPLE,

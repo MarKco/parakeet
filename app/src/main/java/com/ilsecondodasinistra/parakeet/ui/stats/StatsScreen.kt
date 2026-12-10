@@ -390,6 +390,7 @@ fun suggestionText(s: Suggestion): String = when (s) {
     is Suggestion.Extend -> stringResource(R.string.sugg_extend, s.name, s.suggestedMin, s.currentMin, s.overrunCount, s.observations)
     is Suggestion.Weekday -> stringResource(R.string.sugg_weekday, s.day.getDisplayName(TextStyle.FULL, Locale.getDefault()), s.late, s.followed)
     is Suggestion.Skipped -> stringResource(R.string.sugg_skipped, s.name, s.skipped, s.appearances)
+    is Suggestion.Block -> stringResource(R.string.sugg_block, s.name, s.hostName, s.count, s.appearances)
     is Suggestion.Snoozing -> stringResource(R.string.sugg_snoozing, s.avgLostMinutes)
 }
 
@@ -430,7 +431,7 @@ private fun SuggestionRow(s: Suggestion, simple: Boolean, onApply: () -> Unit, o
                     Text(stringResource(R.string.sugg_extend_action, s.suggestedMin))
                 }
                 // Simple mode has no routines screen to open
-                is Suggestion.Weekday, is Suggestion.Skipped -> if (!simple) TextButton(onClick = onOpenRoutines, modifier = Modifier.heightIn(min = 48.dp)) {
+                is Suggestion.Weekday, is Suggestion.Skipped, is Suggestion.Block -> if (!simple) TextButton(onClick = onOpenRoutines, modifier = Modifier.heightIn(min = 48.dp)) {
                     Text(stringResource(R.string.sugg_open_routines))
                 }
                 is Suggestion.Snoozing -> {}

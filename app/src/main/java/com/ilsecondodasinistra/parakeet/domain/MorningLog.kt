@@ -20,6 +20,8 @@ object LogOutcome {
 data class LogTask(
     val uid: String, val name: String, val plannedMin: Int, val actualMin: Int? = null, val status: String = OPEN,
     val timed: Boolean? = null,
+    /** uid of the activity that was current when this one was ticked as done alongside (not for the ones inside a block). */
+    val during: String? = null,
 ) {
     companion object {
         const val DONE = "DONE"
@@ -91,6 +93,7 @@ object MorningLogBuilder {
                     else -> LogTask.OPEN
                 },
                 timed = actual != null,
+                during = step.during?.takeIf { step.alongside && !step.atLeave && step.innerOf == null }?.let { uidOf(it.id) },
             )
         }
         val finishedAt = if (resolved) state.leftAtMillis ?: state.segments.maxOfOrNull { it.endMillis } ?: state.startAtMillis else null

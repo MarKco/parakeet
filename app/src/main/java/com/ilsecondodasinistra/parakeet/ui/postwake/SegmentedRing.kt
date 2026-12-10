@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
 import com.ilsecondodasinistra.parakeet.domain.RoutineColors
+import com.ilsecondodasinistra.parakeet.domain.StepStatus
 import com.ilsecondodasinistra.parakeet.domain.TimelineState
 import kotlin.math.PI
 import kotlin.math.cos
@@ -106,6 +107,24 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
 
                 animator.shown().forEach { a ->
                     segment(a.color ?: if (a.colorIndex < 0) MarginColor else stepColor(a.colorIndex), a.start, a.end)
+                }
+
+                // The activities of a block: a dot each on the arc of their head, hollow until ticked
+                val r0 = (size.minDimension - 2 * inset) / 2
+                state.steps.filter { it.innerOf != null }.groupBy { it.innerOf }.forEach { (headId, inners) ->
+                    val head = state.segments.lastOrNull { it.task.id == headId }
+                        ?: return@forEach
+                    val from = ((head.startMillis - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
+                    val to = ((head.endMillis - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
+                    inners.forEachIndexed { i, step ->
+                        val a = from + (to - from) * (i + 1f) / (inners.size + 1f)
+                        val rad = Math.toRadians((a - 90f).toDouble())
+                        val c = Offset(size.width / 2 + r0 * cos(rad).toFloat(), size.height / 2 + r0 * sin(rad).toFloat())
+                        val color = stepColor(step.colorIndex)
+                        val ticked = step.status == StepStatus.DONE
+                        drawCircle(if (ticked) color else Color.White, radius = stroke * 0.36f, center = c)
+                        drawCircle(if (ticked) Color.White else color, radius = stroke * 0.36f, center = c, style = Stroke(stroke * 0.09f))
+                    }
                 }
 
                 // "Now" dot on the leading edge of the ring

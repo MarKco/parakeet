@@ -473,6 +473,7 @@
     <string name="sugg_extend_action">Set to %1$d min</string>
     <string name="sugg_weekday">On %1$s you are late %2$d times out of %3$d.</string>
     <string name="sugg_skipped">“%1$s” was skipped %2$d times out of %3$d: do you still need it among your activities?</string>
+    <string name="sugg_block">You tick «%1$s» while «%2$s» is current in %3$d mornings out of %4$d: put it in a block with it.</string>
     <string name="sugg_snoozing">On average %1$d min go by between the alarm and Stop: consider an earlier alarm or fewer snoozes.</string>
     <string name="sugg_open_routines">Open routines</string>
     <string name="sugg_open_stats">Statistics</string>

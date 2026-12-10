@@ -143,4 +143,17 @@ class MorningLogBuilderTest {
         assertEquals(7L * 60_000, log.lateMillis)
         assertEquals(at(7, 52), log.finishedAtMillis)
     }
+
+    @Test fun aTickAlongsideRemembersWhichActivityWasCurrent() {
+        val log = close(at(7, 40), PostWakeEvent(2, ALONGSIDE, at(7, 5)), PostWakeEvent(1, DONE, at(7, 20)), PostWakeEvent(3, DONE, at(7, 30)))!!
+        assertEquals("u1", log.tasks[1].during)
+        assertEquals(null, log.tasks[0].during)
+    }
+
+    @Test fun anInnerActivityOfABlockIsNotRememberedAsDuring() {
+        val state = PostWakeTimeline.compute(wake, exit, tasks, listOf(PostWakeEvent(2, ALONGSIDE, at(7, 5)), PostWakeEvent(1, DONE, at(7, 20)), PostWakeEvent(3, DONE, at(7, 30))), at(7, 40), alongside = setOf(2L))
+        val log = MorningLogBuilder.close(base, state) { "u$it" }!!
+        assertEquals(null, log.tasks[1].during)
+        assertEquals(LogTask.DONE, log.tasks[1].status)
+    }
 }
