@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
@@ -93,12 +95,34 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                     drawArc(color, -90f + from, to - from, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt))
                 }
 
-                fun segment(color: Color, start: Float, end: Float) {
+                // The coloured (not yet elapsed) part of an arc from [a0] to [a1]: the plain colour, or for the head of a
+                // block a gradient from the faint track to the colour of its first dot, then dot to dot, and the colour
+                // of the head again after the last one. Drawn in a frame turned so that [a0] is at angle 0: the
+                // gradient never wraps around the sweep's origin (its stops are fractions of the whole circle).
+                fun coloured(color: Color, a0: Float, a1: Float, dots: List<InnerDot>, start: Float, end: Float) {
+                    val from = maxOf(a0, now)
+                    if (a1 - from <= 0.05f) return
+                    if (dots.isEmpty()) return arc(color, from, a1)
+                    val stops = buildList {
+                        add(0f to color.copy(alpha = TRACK_ALPHA))
+                        dots.forEach { add(((start + (end - start) * it.fraction - a0) / 360f).coerceIn(0f, 1f) to it.color) }
+                        add(minOf(last().first + 0.002f, 1f) to color)
+                        add(1f to color)
+                    }
+                    rotate(-90f + a0, Offset(size.width / 2, size.height / 2)) {
+                        drawArc(
+                            Brush.sweepGradient(*stops.toTypedArray(), center = Offset(size.width / 2, size.height / 2)),
+                            from - a0, a1 - from, false, topLeft, arcSize, style = Stroke(stroke, cap = StrokeCap.Butt),
+                        )
+                    }
+                }
+
+                fun segment(color: Color, start: Float, end: Float, dots: List<InnerDot> = emptyList()) {
                     val gap = if (end - start > GAP_DEG * 3) GAP_DEG / 2 else 0f
                     val a0 = start + gap
                     val a1 = end - gap
                     arc(color.copy(alpha = TRACK_ALPHA), a0, a1)
-                    arc(color, maxOf(a0, now), a1)
+                    coloured(color, a0, a1, dots, start, end)
                 }
 
                 // The minutes lost to a snooze, between the scheduled wake-up and the stop: consumed, in the ink's own tone
@@ -106,24 +130,18 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                 arc(dotColor.copy(alpha = 0.14f), 0f, lostEnd)
 
                 animator.shown().forEach { a ->
-                    segment(a.color ?: if (a.colorIndex < 0) MarginColor else stepColor(a.colorIndex), a.start, a.end)
+                    segment(a.color ?: if (a.colorIndex < 0) MarginColor else stepColor(a.colorIndex), a.start, a.end, a.dots)
                 }
 
                 // The activities of a block: a dot each on the arc of their head, hollow until ticked
                 val r0 = (size.minDimension - 2 * inset) / 2
-                state.steps.filter { it.innerOf != null }.groupBy { it.innerOf }.forEach { (headId, inners) ->
-                    val head = state.segments.lastOrNull { it.task.id == headId }
-                        ?: return@forEach
-                    val from = ((head.startMillis - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
-                    val to = ((head.endMillis - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
-                    inners.forEachIndexed { i, step ->
-                        val a = from + (to - from) * (i + 1f) / (inners.size + 1f)
-                        val rad = Math.toRadians((a - 90f).toDouble())
+                animator.shown().forEach { a ->
+                    a.dots.forEach { dot ->
+                        val deg = a.start + (a.end - a.start) * dot.fraction
+                        val rad = Math.toRadians((deg - 90f).toDouble())
                         val c = Offset(size.width / 2 + r0 * cos(rad).toFloat(), size.height / 2 + r0 * sin(rad).toFloat())
-                        val color = stepColor(step.colorIndex)
-                        val ticked = step.status == StepStatus.DONE
-                        drawCircle(if (ticked) color else Color.White, radius = stroke * 0.36f, center = c)
-                        drawCircle(if (ticked) Color.White else color, radius = stroke * 0.36f, center = c, style = Stroke(stroke * 0.09f))
+                        drawCircle(if (dot.ticked) dot.color else Color.White, radius = stroke * 0.36f, center = c)
+                        drawCircle(if (dot.ticked) Color.White else dot.color, radius = stroke * 0.36f, center = c, style = Stroke(stroke * 0.09f))
                     }
                 }
 
@@ -214,7 +232,12 @@ private data class ArcSpec(
     val start: Float,
     val end: Float,
     val color: Color? = null,
+    /** The activities done together with this one (it heads a block), in order along the arc. */
+    val dots: List<InnerDot> = emptyList(),
 )
+
+/** An activity of a block as a dot on its head's arc, [fraction] of the way along it. */
+private data class InnerDot(val fraction: Float, val color: Color, val ticked: Boolean)
 
 private data class Span(val start: Float, val end: Float)
 
@@ -229,10 +252,16 @@ private fun arcsOf(state: TimelineState): List<ArcSpec> {
     val span = (state.exitAtMillis - state.wakeAtMillis).coerceAtLeast(1L)
     fun angle(t: Long): Float = (t - state.wakeAtMillis).coerceIn(0L, span).toFloat() / span * 360f
     val slotOf = HashMap<Long, Int>()
-    val arcs = state.segments.map { s ->
+    // The dots go on the last slot of their head
+    val lastSlot = state.segments.withIndex().associate { (i, s) -> s.task.id to i }
+    val dotsOf = state.steps.filter { it.innerOf != null }.groupBy { it.innerOf }.mapValues { (_, inners) ->
+        inners.mapIndexed { i, step -> InnerDot((i + 1f) / (inners.size + 1f), stepColor(step.colorIndex), step.status == StepStatus.DONE) }
+    }
+    val arcs = state.segments.mapIndexed { i, s ->
         val slot = slotOf[s.task.id] ?: 0
         slotOf[s.task.id] = slot + 1
-        ArcSpec("${s.task.id}#$slot", s.colorIndex, angle(s.startMillis), angle(s.endMillis))
+        ArcSpec("${s.task.id}#$slot", s.colorIndex, angle(s.startMillis), angle(s.endMillis),
+            dots = if (lastSlot[s.task.id] == i) dotsOf[s.task.id].orEmpty() else emptyList())
     }
     val lastEnd = state.segments.lastOrNull()?.endMillis ?: state.wakeAtMillis
     return arcs + ArcSpec(MARGIN_KEY, -1, angle(lastEnd), 360f)
