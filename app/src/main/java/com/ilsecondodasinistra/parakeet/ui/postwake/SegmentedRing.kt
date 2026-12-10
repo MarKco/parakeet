@@ -83,7 +83,9 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                 val arcSize = Size(size.width - 2 * inset, size.height - 2 * inset)
                 val topLeft = Offset(inset, inset)
                 val span = (state.exitAtMillis - state.wakeAtMillis).coerceAtLeast(1L)
-                val now = ((state.nowMillis - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
+                // Once the user has left, the ring stops where they left: no clock keeps running
+                val clock = minOf(state.nowMillis, state.leftAtMillis ?: Long.MAX_VALUE)
+                val now = ((clock - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
 
                 fun arc(color: Color, from: Float, to: Float) {
                     if (to - from <= 0.05f) return
@@ -107,7 +109,7 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                 }
 
                 // "Now" dot on the leading edge of the ring
-                if (state.nowMillis in state.wakeAtMillis until state.exitAtMillis) {
+                if (clock in state.wakeAtMillis until state.exitAtMillis) {
                     val r = (size.minDimension - 2 * inset) / 2
                     val rad = Math.toRadians((now - 90f).toDouble())
                     drawCircle(
