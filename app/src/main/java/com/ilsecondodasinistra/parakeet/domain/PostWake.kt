@@ -6,9 +6,12 @@ package com.ilsecondodasinistra.parakeet.domain
  * began another activity ([PostWakeEvent.targetId]) before finishing this one: this one is paused, with the time it
  * still needs kept at its place, and the chosen one takes over at once. REVIVE = a task skipped for today is brought
  * back (it was skipped by mistake): it waits again at its place in the original order, with its whole duration. It
- * is not tied to the slot that was current: it is about [PostWakeEvent.taskId], a task that was skipped.
+ * is not tied to the slot that was current: it is about [PostWakeEvent.taskId], a task that was skipped (or ticked
+ * as done alongside). ALONGSIDE = a waiting task was done meanwhile, alongside the current one (the user does several
+ * things at once): it is done, not timed, and its time goes to the margin; the current one stays current. LEAVE = the
+ * user leaves now: the current task ends there (done) and every task still open is taken as done, not timed.
  */
-enum class PostWakeAction { DONE, DEFER, SKIP, START, REVIVE }
+enum class PostWakeAction { DONE, DEFER, SKIP, START, REVIVE, ALONGSIDE, LEAVE }
 
 /** [targetId] is only for [PostWakeAction.START]: the activity that takes over from [taskId]. */
 data class PostWakeEvent(val taskId: Long, val action: PostWakeAction, val atMillis: Long, val targetId: Long? = null)
@@ -43,6 +46,10 @@ data class StepState(
     val postponed: Boolean = false,
     val overrun: Boolean = false,
     val beyondExit: Boolean = false,
+    /** Done alongside another activity ([PostWakeAction.ALONGSIDE]): not timed, it takes no time on the ring. */
+    val alongside: Boolean = false,
+    /** Taken as done when the user left ([PostWakeAction.LEAVE]): not timed, it takes no time on the ring. */
+    val atLeave: Boolean = false,
 )
 
 data class TimelineState(
@@ -71,6 +78,8 @@ data class TimelineState(
     val nextBoundaryMillis: Long?,
     /** How many events shaped this timeline: changes exactly when the user acts, which is when the ring animates. */
     val eventCount: Int,
+    /** When the user said "I'm leaving now" ([PostWakeAction.LEAVE]), null when they did not. */
+    val leftAtMillis: Long? = null,
 ) {
     val exitDue: Boolean get() = nowMillis >= exitAtMillis
     val allResolved: Boolean get() = steps.none { it.status == StepStatus.CURRENT || it.status == StepStatus.UPCOMING }
@@ -102,6 +111,14 @@ data class TimelineState(
         get() = currentIndex >= 0 && steps.any { it.status == StepStatus.UPCOMING }
 
     val canSkip: Boolean get() = currentIndex >= 0
+
+    /** A row the user can bring back to the waiting ones: skipped, or ticked as done alongside, before the exit. */
+    fun canRevive(step: StepState): Boolean = !exitDue && leftAtMillis == null &&
+        (step.status == StepStatus.SKIPPED || (step.status == StepStatus.DONE && step.alongside))
+
+    /** "I'm leaving now": while something is open, up to [LEAVE_WINDOW_MINUTES] after the exit. */
+    val canLeave: Boolean
+        get() = currentIndex >= 0 && nowMillis < exitAtMillis + LEAVE_WINDOW_MINUTES * msPerMinute
 }
 
 /**
@@ -126,6 +143,9 @@ object PostWakeTimeline {
     const val MINUTE_MILLIS = 60_000L
     const val DEFER_MIN_MINUTES = 5
 
+    /** Events about a task other than the current one. */
+    private val LOOSE = setOf(PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE)
+
     private data class Slot(val colorIndex: Int, val task: Task, val budgetMillis: Long, val postponed: Boolean)
 
     fun compute(
@@ -144,8 +164,10 @@ object PostWakeTimeline {
         val segments = ArrayList<StepState>(tasks.size)
         val queue = ArrayDeque(tasks.mapIndexed { i, t -> Slot(i, t, t.minutes * msPerMinute, false) })
         val consumed = HashSet<Int>() // an event ends exactly one slot, never the one it just opened
-        val revives = events.indices.filter { events[it].action == PostWakeAction.REVIVE && events[it].atMillis <= nowMillis }
-        val revived = HashSet<Int>()
+        // Events about a task that is not the current one: they apply once the slot they happened in is over
+        val loose = events.indices.filter { events[it].action in LOOSE && events[it].atMillis <= nowMillis }
+        val looseDone = HashSet<Int>()
+        var leftAt: Long? = null
         val listOrder = tasks.map { it.id }.toMutableList() // the order of the rows: only "later" changes it
         var cursor = planStart
         var currentFound = false
@@ -158,7 +180,7 @@ object PostWakeTimeline {
             val eventIndex = if (reached) {
                 events.indices
                     .filter {
-                        it !in consumed && events[it].action != PostWakeAction.REVIVE && events[it].taskId == task.id &&
+                        it !in consumed && events[it].action !in LOOSE && events[it].taskId == task.id &&
                             events[it].atMillis in start..nowMillis
                     }
                     .minByOrNull { events[it].atMillis }
@@ -168,10 +190,10 @@ object PostWakeTimeline {
             val state = when {
                 event != null -> {
                     val status = when (event.action) {
-                        PostWakeAction.DONE -> StepStatus.DONE
+                        PostWakeAction.DONE, PostWakeAction.LEAVE -> StepStatus.DONE
                         PostWakeAction.SKIP -> StepStatus.SKIPPED
                         PostWakeAction.DEFER, PostWakeAction.START -> StepStatus.DEFERRED
-                        PostWakeAction.REVIVE -> error("a revival never ends a slot")
+                        PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE -> error("never ends a slot")
                     }
                     if (event.action == PostWakeAction.DEFER || event.action == PostWakeAction.START) {
                         val remaining = (plannedEnd - event.atMillis).coerceAtLeast(0)
@@ -212,16 +234,40 @@ object PostWakeTimeline {
             val flagged = if (open && state.endMillis > exitAtMillis) state.copy(beyondExit = true) else state
             segments += flagged
             cursor = flagged.endMillis
-            // A task skipped by mistake comes back once the slot it happened in is over (at once when nothing else waits)
-            for (r in revives) {
-                if (r in revived || (events[r].atMillis > cursor && queue.isNotEmpty())) continue
-                revived += r
+            if (event?.action == PostWakeAction.LEAVE) {
+                // Leaving: whatever is still open was done (the user just did not tick it), at no time on the ring
+                leftAt = event.atMillis
+                while (queue.isNotEmpty()) {
+                    val rest = queue.removeFirst()
+                    segments += StepState(rest.task, StepStatus.DONE, cursor, cursor, cursor, rest.colorIndex, rest.postponed, atLeave = true)
+                }
+                continue
+            }
+            for (r in loose) {
+                if (r in looseDone || (events[r].atMillis > cursor && queue.isNotEmpty())) continue
+                looseDone += r
                 val id = events[r].taskId
                 val index = tasks.indexOfFirst { it.id == id }
-                val skipped = segments.lastOrNull { it.task.id == id }?.status == StepStatus.SKIPPED
-                if (index < 0 || !skipped || queue.any { it.task.id == id }) continue
-                val place = queue.indexOfFirst { it.colorIndex > index }
-                queue.add(if (place < 0) queue.size else place, Slot(index, tasks[index], tasks[index].minutes * msPerMinute, false))
+                if (index < 0) continue
+                val last = segments.lastOrNull { it.task.id == id }
+                when (events[r].action) {
+                    PostWakeAction.REVIVE -> {
+                        // Skipped (or ticked) by mistake: it waits again at its place in the original order
+                        val back = last?.status == StepStatus.SKIPPED || (last?.status == StepStatus.DONE && last.alongside)
+                        if (!back || queue.any { it.task.id == id }) continue
+                        val place = queue.indexOfFirst { it.colorIndex > index }
+                        queue.add(if (place < 0) queue.size else place, Slot(index, tasks[index], tasks[index].minutes * msPerMinute, false))
+                    }
+                    PostWakeAction.ALONGSIDE -> {
+                        // Done meanwhile: out of the queue, a row with no time, placed where the slot it happened in starts
+                        val waiting = queue.filter { it.task.id == id }
+                        if (waiting.isEmpty()) continue
+                        queue.removeAll { it.task.id == id }
+                        val at = flagged.startMillis
+                        segments.add(segments.size - 1, StepState(tasks[index], StepStatus.DONE, at, at, at, index, waiting.first().postponed, alongside = true))
+                    }
+                    else -> Unit
+                }
             }
         }
         // The list shows each task once, at its latest slot
@@ -256,11 +302,15 @@ object PostWakeTimeline {
             msPerMinute = msPerMinute,
             bufferMillis = bufferMillis,
             nextBoundaryMillis = boundary,
-            eventCount = consumed.size + revived.size,
+            eventCount = consumed.size + looseDone.size,
+            leftAtMillis = leftAt,
         )
     }
 
-    /** `taskId:D|L|S|T|R:millis[:targetId]` joined by `;`, for the DataStore (D = done, L = later, S = skip, T = started another, R = revived). */
+    /**
+     * `taskId:D|L|S|T|R|A|E:millis[:targetId]` joined by `;`, for the DataStore (D = done, L = later, S = skip, T = started
+     * another, R = revived, A = done alongside, E = left).
+     */
     fun encode(events: List<PostWakeEvent>): String =
         events.joinToString(";") {
             val code = when (it.action) {
@@ -269,6 +319,8 @@ object PostWakeTimeline {
                 PostWakeAction.SKIP -> 'S'
                 PostWakeAction.START -> 'T'
                 PostWakeAction.REVIVE -> 'R'
+                PostWakeAction.ALONGSIDE -> 'A'
+                PostWakeAction.LEAVE -> 'E'
             }
             "${it.taskId}:$code:${it.atMillis}" + (it.targetId?.let { t -> ":$t" } ?: "")
         }
@@ -284,6 +336,8 @@ object PostWakeTimeline {
             "S" -> PostWakeAction.SKIP
             "T" -> PostWakeAction.START
             "R" -> PostWakeAction.REVIVE
+            "A" -> PostWakeAction.ALONGSIDE
+            "E" -> PostWakeAction.LEAVE
             else -> return@mapNotNull null
         }
         val target = f.getOrNull(3)?.let { it.toLongOrNull() ?: return@mapNotNull null }
@@ -294,3 +348,6 @@ object PostWakeTimeline {
 
 /** Lateness that fills the ring with water: past this nothing is recoverable any more, so the level stops. */
 const val LATE_WATER_FULL_MINUTES = 30
+
+/** "I'm leaving now" stays possible this long after the exit: leaving late is real lateness, worth recording. */
+const val LEAVE_WINDOW_MINUTES = 60

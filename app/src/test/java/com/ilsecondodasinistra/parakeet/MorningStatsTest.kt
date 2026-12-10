@@ -23,7 +23,7 @@ class MorningStatsTest {
     /** A followed morning [back] days ago. */
     private fun morning(
         back: Int, late: Int = 0, breakfast: Int? = 20, snoozes: Int = 0, stopAfter: Int = 3,
-        bag: String = LogTask.DONE, routine: String = "r1",
+        bag: String = LogTask.DONE, routine: String = "r1", timed: Boolean? = true,
     ): MorningLog {
         val day = today - back
         val wake = millis(day, 6, 30)
@@ -31,8 +31,8 @@ class MorningStatsTest {
             day, wake, wake + stopAfter * min, snoozes, routine, "Lavoro", millis(day, 8, 0),
             if (late > 0) LogOutcome.LATE else LogOutcome.ON_TIME, late * min, millis(day, 8, 0) + late * min,
             listOf(
-                LogTask("shower", "Doccia", 10, 10, LogTask.DONE),
-                LogTask("breakfast", "Colazione", 15, breakfast, if (breakfast == null) LogTask.OPEN else LogTask.DONE),
+                LogTask("shower", "Doccia", 10, 10, LogTask.DONE, timed),
+                LogTask("breakfast", "Colazione", 15, breakfast, if (breakfast == null) LogTask.OPEN else LogTask.DONE, timed),
                 LogTask("bag", "Borsa", 5, null, bag),
             ),
         )
@@ -78,6 +78,12 @@ class MorningStatsTest {
         assertEquals(15, s.currentMin)
         assertEquals(25, s.suggestedMin) // 21 rounded up to 5
         assertEquals(8, s.observations)
+    }
+
+    @Test fun timesRecordedBefore514AreNotTrustedBySuggestions() {
+        // Same overrun as above, but logged by an older version (no "timed" mark): late, bunched ticks made those times up
+        val logs = (1..8).map { morning(it, breakfast = 21, timed = null) }
+        assertTrue(MorningStats.suggestions(logs, today).filterIsInstance<Suggestion.Extend>().isEmpty())
     }
 
     @Test fun anActivityOnTimeGetsNoSuggestion() {

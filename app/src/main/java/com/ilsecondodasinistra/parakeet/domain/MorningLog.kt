@@ -11,11 +11,16 @@ object LogOutcome {
 
 /**
  * One activity of a morning, as it was then (the catalog may change afterwards). [actualMin] is null when it is not
- * known: untouched, skipped, or still running at the exit. It is never filled in with the planned time.
- * [status]: DONE, SKIPPED or OPEN.
+ * known: untouched, skipped, still running at the exit, done alongside another, taken as done when leaving, or ticked
+ * less than a minute after it began (a burst of ticks, not a real time). It is never filled in with the planned time.
+ * [status]: DONE, SKIPPED or OPEN. [timed] is written from 5.14 on: true when [actualMin] is a real measure. Older
+ * rows have null, and the suggestions do not trust their times (they came from late and bunched ticks).
  */
 @Serializable
-data class LogTask(val uid: String, val name: String, val plannedMin: Int, val actualMin: Int? = null, val status: String = OPEN) {
+data class LogTask(
+    val uid: String, val name: String, val plannedMin: Int, val actualMin: Int? = null, val status: String = OPEN,
+    val timed: Boolean? = null,
+) {
     companion object {
         const val DONE = "DONE"
         const val SKIPPED = "SKIPPED"
@@ -71,11 +76,12 @@ object MorningLogBuilder {
         if (!resolved && !state.exitDue) return null
         val perMinute = state.msPerMinute
         val tasks = state.steps.map { step ->
-            val actual = if (step.status == StepStatus.DONE) {
+            val actual = if (step.status == StepStatus.DONE && !step.alongside && !step.atLeave) {
                 // A task that was paused and resumed has several slots: all of them are time spent on it
                 val ms = state.segments.filter { it.task.id == step.task.id && it.status != StepStatus.CURRENT && it.status != StepStatus.UPCOMING }
                     .sumOf { (it.endMillis - it.startMillis).coerceAtLeast(0) }
-                ((ms + perMinute / 2) / perMinute).toInt()
+                // Ticked less than a minute after it began: one of a burst of ticks, not how long it took
+                if (ms < perMinute) null else ((ms + perMinute / 2) / perMinute).toInt()
             } else null
             LogTask(
                 uid = uidOf(step.task.id) ?: step.task.id.toString(), name = step.task.name, plannedMin = step.task.minutes, actualMin = actual,
@@ -84,9 +90,10 @@ object MorningLogBuilder {
                     StepStatus.SKIPPED -> LogTask.SKIPPED
                     else -> LogTask.OPEN
                 },
+                timed = actual != null,
             )
         }
-        val finishedAt = if (resolved) state.segments.maxOfOrNull { it.endMillis } ?: state.startAtMillis else null
+        val finishedAt = if (resolved) state.leftAtMillis ?: state.segments.maxOfOrNull { it.endMillis } ?: state.startAtMillis else null
         val late = if (resolved) (finishedAt!! - state.exitAtMillis).coerceAtLeast(0) else state.overflowMillis
         val isLate = if (resolved) late > 0 else true
         return base.copy(

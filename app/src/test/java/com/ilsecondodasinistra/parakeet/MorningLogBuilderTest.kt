@@ -6,7 +6,9 @@ import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningLogBuilder
 import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DEFER
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.ALONGSIDE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DONE
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.LEAVE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.SKIP
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
@@ -103,5 +105,42 @@ class MorningLogBuilderTest {
         val events = listOf(PostWakeEvent(1, DONE, at(7, 15)), PostWakeEvent(2, DONE, at(7, 40)), PostWakeEvent(3, DONE, at(7, 52)))
         val state = MorningLogBuilder.settle(at(9, 0), exit) { PostWakeTimeline.compute(wake, exit, tasks, events, it) }
         assertEquals(7L * 60_000, MorningLogBuilder.close(base, state) { "u$it" }!!.lateMillis)
+    }
+
+    private fun atS(h: Int, m: Int, sec: Int): Long = at(h, m) + sec * 1000L
+
+    @Test fun aTickLessThanAMinuteAfterTheActivityBeganIsNotATime() {
+        // Doccia ticked late at 07:25, then Colazione and Vestirsi in a burst of seconds
+        val log = close(
+            at(7, 30), PostWakeEvent(1, DONE, at(7, 25)), PostWakeEvent(2, DONE, atS(7, 25, 20)), PostWakeEvent(3, DONE, atS(7, 25, 40)),
+        )!!
+        assertEquals(listOf(25, null, null), log.tasks.map { it.actualMin })
+        assertEquals(listOf(true, false, false), log.tasks.map { it.timed })
+        assertEquals(listOf(LogTask.DONE, LogTask.DONE, LogTask.DONE), log.tasks.map { it.status })
+    }
+
+    @Test fun doneAlongsideIsDoneButNotTimed() {
+        val log = close(
+            at(7, 40), PostWakeEvent(2, ALONGSIDE, at(7, 5)), PostWakeEvent(1, DONE, at(7, 20)), PostWakeEvent(3, DONE, at(7, 30)),
+        )!!
+        assertEquals(LogOutcome.ON_TIME, log.outcome)
+        assertEquals(listOf(20, null, 10), log.tasks.map { it.actualMin })
+        assertEquals(LogTask.DONE, log.tasks[1].status)
+        assertEquals(at(7, 30), log.finishedAtMillis)
+    }
+
+    @Test fun leavingClosesTheMorningAtTheRealTimeWithTheOpenOnesDone() {
+        val log = close(at(7, 41), PostWakeEvent(1, DONE, at(7, 20)), PostWakeEvent(2, LEAVE, at(7, 40)))!!
+        assertEquals(LogOutcome.ON_TIME, log.outcome)
+        assertEquals(at(7, 40), log.finishedAtMillis)
+        assertEquals(listOf(20, 20, null), log.tasks.map { it.actualMin }) // Colazione timed up to the leaving
+        assertEquals(listOf(LogTask.DONE, LogTask.DONE, LogTask.DONE), log.tasks.map { it.status })
+    }
+
+    @Test fun leavingAfterTheExitRecordsTheRealLateness() {
+        val log = close(at(7, 53), PostWakeEvent(1, DONE, at(7, 20)), PostWakeEvent(2, LEAVE, at(7, 52)))!!
+        assertEquals(LogOutcome.LATE, log.outcome)
+        assertEquals(7L * 60_000, log.lateMillis)
+        assertEquals(at(7, 52), log.finishedAtMillis)
     }
 }

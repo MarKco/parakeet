@@ -42,10 +42,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -116,7 +119,8 @@ private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatSt
 @Composable
 fun PostWakeScreen(
     state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, closing: MorningSummary? = null,
-    canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit = {}, onClose: () -> Unit,
+    canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit = {},
+    onAlongside: (Long) -> Unit = {}, onLeave: () -> Unit = {}, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     // No confetti for people who turned animations off
@@ -199,9 +203,19 @@ fun PostWakeScreen(
                     }
                     items(state.steps, key = { it.task.id }) { step ->
                         StepRow(
-                            step, state, onAct, onStart, onRevive,
+                            step, state, onAct, onStart, onRevive, onAlongside,
                             Modifier.animateItem(placementSpec = tween(SLIDE_MILLIS, easing = FastOutSlowInEasing)),
                         )
+                    }
+                    // Leaving with things still open: they were done, just not ticked; the real time of leaving is kept
+                    if (state.canLeave) {
+                        item(key = "leave") {
+                            FilledTonalButton(onClick = onLeave, modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 52.dp)) {
+                                Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.postwake_leave))
+                            }
+                        }
                     }
                     item(key = "close") {
                         OutlinedButton(onClick = onClose, modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 52.dp)) {
@@ -246,7 +260,16 @@ private fun RingHeader(state: TimelineState, callout: Callout?, onLockScreen: Bo
         ) {
             // The inside of the ring: the number never gets wider than this, it shrinks to fit
             Column(Modifier.fillMaxWidth(0.58f), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (state.exitDue) {
+                val leftAt = state.leftAtMillis
+                if (leftAt != null) {
+                    // Gone: no countdown any more, just when it happened
+                    FitWidth {
+                        Text(
+                            stringResource(R.string.postwake_left_at, Instant.ofEpochMilli(leftAt).atZone(ZoneId.systemDefault()).format(TIME)),
+                            style = MaterialTheme.typography.titleLarge, color = accent,
+                        )
+                    }
+                } else if (state.exitDue) {
                     FitWidth { Text(stringResource(R.string.postwake_time_up), style = MaterialTheme.typography.titleLarge, color = accent) }
                 } else {
                     // Always the real time to the exit: the ring may show margin, this number never lies
@@ -370,7 +393,7 @@ private fun WaveSample(color: Color) {
 @Composable
 private fun StepRow(
     step: StepState, state: TimelineState, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit,
-    modifier: Modifier = Modifier,
+    onAlongside: (Long) -> Unit, modifier: Modifier = Modifier,
 ) {
     val color = stepColor(step.colorIndex)
     val ink = MaterialTheme.colorScheme.onBackground
@@ -387,8 +410,8 @@ private fun StepRow(
     val beyondDescription = stringResource(R.string.cd_postwake_beyond)
     val startable = step.status == StepStatus.UPCOMING && state.currentIndex >= 0
     val startLabel = stringResource(R.string.cd_postwake_start)
-    // A skipped one can be brought back (skipped by mistake) until the exit
-    val revivable = step.status == StepStatus.SKIPPED && !state.exitDue
+    // A skipped one, or one ticked as done alongside, can be brought back (by mistake) until the exit
+    val revivable = state.canRevive(step)
     val reviveLabel = stringResource(R.string.cd_postwake_revive)
     Column(
         modifier
@@ -424,6 +447,11 @@ private fun StepRow(
                         Instant.ofEpochMilli(step.startMillis).atZone(ZoneId.systemDefault()).format(TIME),
                     )
                     StepStatus.SKIPPED -> stringResource(if (revivable) R.string.postwake_skipped_revive else R.string.postwake_skipped)
+                    StepStatus.DONE -> when {
+                        step.alongside -> stringResource(if (revivable) R.string.postwake_alongside_revive else R.string.postwake_alongside)
+                        step.atLeave -> stringResource(R.string.postwake_at_leave)
+                        else -> null
+                    }
                     else -> null
                 }
                 if (detail != null) {
@@ -444,6 +472,21 @@ private fun StepRow(
                     Spacer(Modifier.width(8.dp))
                 }
                 Text(formatDuration(step.task.minutes), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.65f))
+                if (startable) {
+                    // Done meanwhile, alongside the current one: ticked without starting it
+                    Spacer(Modifier.width(4.dp))
+                    IconButton(onClick = { onAlongside(step.task.id) }, modifier = Modifier.size(40.dp)) {
+                        Box(
+                            Modifier.size(28.dp).clip(CircleShape).border(1.5.dp, ink.copy(alpha = 0.45f), CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Filled.Check, contentDescription = stringResource(R.string.cd_postwake_alongside, step.task.name),
+                                tint = ink.copy(alpha = 0.7f), modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
         if (current) {

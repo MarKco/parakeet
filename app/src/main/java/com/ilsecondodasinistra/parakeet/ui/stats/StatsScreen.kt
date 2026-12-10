@@ -54,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -263,7 +264,7 @@ internal fun TaskRow(t: com.ilsecondodasinistra.parakeet.domain.TaskStat, scaleM
             Text(stringResource(R.string.stats_task_late, Math.round(it)), style = MaterialTheme.typography.bodySmall, color = LateColor)
         }
         if (t.skipped > 0) {
-            Text(stringResource(R.string.stats_task_skipped, t.skipped, t.appearances), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(pluralStringResource(R.plurals.stats_task_skipped, t.skipped, t.skipped, t.appearances), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         if (showObservations) {
             Text(stringResource(R.string.stats_task_obs, t.observations), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

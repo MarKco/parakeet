@@ -322,7 +322,7 @@
     <string name="postwake_ring_title">Ring and list</string>
     <string name="postwake_ring_desc">A ring that gets used up, with the time you have left before you leave</string>
     <string name="postwake_notify_title">Next-thing notification</string>
-    <string name="postwake_notify_desc">Always shows the current activity, with buttons to mark it done, put it off or skip it</string>
+    <string name="postwake_notify_desc">Always shows the current activity, with buttons to mark it done, put it off or say you\'re leaving</string>
     <string name="postwake_lock_title">Over the lock screen</string>
     <string name="postwake_lock_desc">After Stop, the list opens right away, even with the phone locked</string>
     <string name="postwake_try">Try it (1 min = 5 s)</string>
@@ -347,6 +347,12 @@
     <string name="notif_postwake_late">Running late · leave at %1$s</string>
     <string name="cd_postwake_start">Start this activity now</string>
     <string name="cd_postwake_revive">Put this activity back</string>
+    <string name="postwake_leave">I\'m leaving now</string>
+    <string name="postwake_left_at">Left at %1$s</string>
+    <string name="postwake_alongside">Done alongside</string>
+    <string name="postwake_alongside_revive">Done alongside \u00b7 tap to undo</string>
+    <string name="postwake_at_leave">Taken as done when you left</string>
+    <string name="cd_postwake_alongside">%1$s: done meanwhile</string>
     <string name="postwake_skipped_revive">Skipped \u00b7 tap to bring it back</string>
     <string name="cd_torch_on">Turn the flashlight on</string>
     <string name="cd_torch_off">Turn the flashlight off</string>
@@ -441,7 +447,10 @@
     <string name="stats_tasks_hint">Average over the mornings where you tapped “Done”. An untouched activity is not counted.</string>
     <string name="stats_task_row">%1$d → %2$d min</string>
     <string name="stats_task_late">+%1$d min on average on late mornings</string>
-    <string name="stats_task_skipped">Skipped %1$d times out of %2$d</string>
+    <plurals name="stats_task_skipped">
+        <item quantity="one">Skipped once out of %2$d</item>
+        <item quantity="other">Skipped %1$d times out of %2$d</item>
+    </plurals>
     <string name="stats_weekdays_title">Days of the week</string>
     <string name="stats_weekdays_hint">Late mornings out of the followed ones.</string>
     <string name="stats_routines_title">Routines</string>

@@ -1,7 +1,9 @@
 package com.ilsecondodasinistra.parakeet
 
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.ALONGSIDE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DEFER
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DONE
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.LEAVE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.SKIP
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.REVIVE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.START
@@ -424,6 +426,48 @@ class PostWakeTimelineTest {
 
     @Test fun reviveSurvivesEncoding() {
         val events = listOf(PostWakeEvent(4, SKIP, 1000L), PostWakeEvent(4, REVIVE, 2000L))
+        assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
+    }
+
+    @Test fun doneAlongsideLeavesTheCurrentOneAndFreesItsTime() {
+        // 07:05, during Doccia: Colazione was done meanwhile
+        val t = compute(at(7, 10), PostWakeEvent(2, ALONGSIDE, at(7, 5)))
+        assertEquals(listOf(StepStatus.CURRENT, StepStatus.DONE, StepStatus.UPCOMING), t.steps.map { it.status })
+        assertTrue(t.steps[1].alongside)
+        assertEquals(at(7, 15), t.steps[2].startMillis) // Vestirsi right after Doccia
+        assertEquals(20 * minute, t.marginMillis) // Colazione's 20 minutes are now lead
+        assertEquals(1, t.eventCount)
+        // no time on the ring, and the margin arc still starts after the last real slot
+        assertEquals(at(7, 25), t.segments.last().endMillis)
+        assertTrue(t.canRevive(t.steps[1]))
+    }
+
+    @Test fun aTaskDoneAlongsideByMistakeComesBack() {
+        val t = compute(at(7, 10), PostWakeEvent(2, ALONGSIDE, at(7, 5)), PostWakeEvent(2, REVIVE, at(7, 6)))
+        assertEquals(listOf(StepStatus.CURRENT, StepStatus.UPCOMING, StepStatus.UPCOMING), t.steps.map { it.status })
+        assertFalse(t.steps[1].alongside)
+        assertEquals(0L, t.marginMillis)
+    }
+
+    @Test fun leavingTakesTheOpenOnesAsDone() {
+        val t = compute(at(7, 31), PostWakeEvent(1, DONE, at(7, 15)), PostWakeEvent(2, LEAVE, at(7, 30)))
+        assertTrue(t.allResolved)
+        assertEquals(at(7, 30), t.leftAtMillis)
+        assertEquals(listOf(StepStatus.DONE, StepStatus.DONE, StepStatus.DONE), t.steps.map { it.status })
+        assertFalse(t.steps[1].atLeave) // the current one is just done, at the time of leaving
+        assertTrue(t.steps[2].atLeave)
+        assertFalse(t.canRevive(t.steps[2]))
+        assertFalse(t.canLeave)
+    }
+
+    @Test fun leavingIsPossibleUpToAnHourAfterTheExit() {
+        assertTrue(compute(at(8, 44)).canLeave)
+        assertFalse(compute(at(8, 45)).canLeave)
+        assertFalse(compute(at(6, 55)).canLeave) // before the wake-up nothing is open yet
+    }
+
+    @Test fun newActionsSurviveEncoding() {
+        val events = listOf(PostWakeEvent(4, ALONGSIDE, 1000L), PostWakeEvent(5, LEAVE, 2000L))
         assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
     }
 }

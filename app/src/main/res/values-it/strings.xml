@@ -308,7 +308,7 @@
     <string name="postwake_ring_title">Anello e lista</string>
     <string name="postwake_ring_desc">Un anello che si consuma, con il tempo che ti resta prima di uscire</string>
     <string name="postwake_notify_title">Notifica della prossima cosa</string>
-    <string name="postwake_notify_desc">Mostra sempre l\'attività in corso, con i pulsanti per segnarla fatta, rimandarla o saltarla</string>
+    <string name="postwake_notify_desc">Mostra sempre l\'attività in corso, con i pulsanti per segnarla fatta, rimandarla o dire che esci</string>
     <string name="postwake_lock_title">Sopra la schermata di blocco</string>
     <string name="postwake_lock_desc">Dopo Spegni, la lista si apre subito, anche con il telefono bloccato</string>
     <string name="postwake_try">Provala (1 min = 5 s)</string>
@@ -333,6 +333,12 @@
     <string name="notif_postwake_late">In ritardo · esci alle %1$s</string>
     <string name="cd_postwake_start">Inizia ora questa attività</string>
     <string name="cd_postwake_revive">Rimetti questa attività in lista</string>
+    <string name="postwake_leave">Esco ora</string>
+    <string name="postwake_left_at">Uscito alle %1$s</string>
+    <string name="postwake_alongside">Fatta insieme</string>
+    <string name="postwake_alongside_revive">Fatta insieme \u00b7 tocca per annullare</string>
+    <string name="postwake_at_leave">Data per fatta all\'uscita</string>
+    <string name="cd_postwake_alongside">%1$s: fatta nel frattempo</string>
     <string name="postwake_skipped_revive">Saltata \u00b7 tocca per rimetterla</string>
     <string name="cd_torch_on">Accendi la torcia</string>
     <string name="cd_torch_off">Spegni la torcia</string>
@@ -427,7 +433,10 @@
     <string name="stats_tasks_hint">Media sulle mattine in cui hai toccato «Fatto». Un\'attività non toccata non conta.</string>
     <string name="stats_task_row">%1$d → %2$d min</string>
     <string name="stats_task_late">+%1$d min in media nelle mattine in ritardo</string>
-    <string name="stats_task_skipped">Saltata %1$d volte su %2$d</string>
+    <plurals name="stats_task_skipped">
+        <item quantity="one">Saltata 1 volta su %2$d</item>
+        <item quantity="other">Saltata %1$d volte su %2$d</item>
+    </plurals>
     <string name="stats_weekdays_title">Giorni della settimana</string>
     <string name="stats_weekdays_hint">Mattine in ritardo su quelle seguite.</string>
     <string name="stats_routines_title">Routine</string>

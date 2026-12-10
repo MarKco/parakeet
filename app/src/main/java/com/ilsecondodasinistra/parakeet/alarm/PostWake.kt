@@ -180,16 +180,42 @@ class PostWake @Inject constructor(
     }
 
     /**
-     * Brings back [taskId], skipped for today (by mistake): it waits again at its place. Ignored unless that task is
-     * skipped and the exit has not passed. If the morning had closed with everything resolved, it is reopened.
+     * Brings back [taskId], skipped for today or ticked as done alongside (by mistake): it waits again at its place.
+     * Ignored unless [TimelineState.canRevive]. If the morning had closed with everything resolved, it is reopened.
      * [atMillis] and the result as in [act].
      */
     suspend fun revive(taskId: Long, atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
         val session = settings.current().postWakeSession ?: return@withLock false
         val state = timeline(session, tasks.tasks.first(), atMillis)
-        if (state.exitDue || state.steps.none { it.task.id == taskId && it.status == StepStatus.SKIPPED }) return@withLock false
+        if (state.steps.none { it.task.id == taskId && state.canRevive(it) }) return@withLock false
         if (state.allResolved) runCatching { morningLogger.reopen(session) }
         settings.appendPostWakeEvent(PostWakeEvent(taskId, PostWakeAction.REVIVE, atMillis))
+        refreshLocked()
+        true
+    }
+
+    /**
+     * [taskId], still waiting, was done meanwhile, alongside the current one: done, not timed, its time to the margin.
+     * [atMillis] and the result as in [act].
+     */
+    suspend fun alongside(taskId: Long, atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val state = timeline(session, tasks.tasks.first(), atMillis)
+        if (state.currentIndex < 0 || state.steps.none { it.task.id == taskId && it.status == StepStatus.UPCOMING }) return@withLock false
+        settings.appendPostWakeEvent(PostWakeEvent(taskId, PostWakeAction.ALONGSIDE, atMillis))
+        refreshLocked()
+        true
+    }
+
+    /**
+     * "I'm leaving now": the current activity ends here and every open one is taken as done; the morning closes with
+     * the real time of leaving (late, if it is past the exit). Ignored unless [TimelineState.canLeave].
+     */
+    suspend fun leave(atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val state = timeline(session, tasks.tasks.first(), atMillis)
+        val current = state.current?.takeIf { state.canLeave } ?: return@withLock false
+        settings.appendPostWakeEvent(PostWakeEvent(current.task.id, PostWakeAction.LEAVE, atMillis))
         refreshLocked()
         true
     }
@@ -230,8 +256,8 @@ class PostWake @Inject constructor(
                 morningLogger.takeSummary(session.day)?.let { log -> if (s.postWake.summary) postSummary(log) }
             }
         }
-        if (session == null || state == null || next == null || !s.postWake.enabled) {
-            // Exit passed (the "time to leave" notification takes over) or feature off
+        if (session == null || state == null || next == null || state.leftAtMillis != null || !s.postWake.enabled) {
+            // Exit passed (the "time to leave" notification takes over), the user left, or feature off
             val manager = NotificationManagerCompat.from(context)
             manager.cancel(NOTIFICATION_ID); manager.cancel(ALERT_ID)
             alarmManager.cancel(tickIntent())
@@ -309,7 +335,8 @@ class PostWake @Inject constructor(
             if (state.canDefer) {
                 builder.addAction(0, context.getString(R.string.postwake_later), action(ACTION_LATER, RC_LATER, current.task.id))
             }
-            builder.addAction(0, context.getString(R.string.postwake_skip), action(ACTION_SKIP, RC_SKIP, current.task.id))
+            // "Skip for today" stays on the screen: from the shade, leaving is what is needed most
+            builder.addAction(0, context.getString(R.string.postwake_leave), action(ACTION_LEAVE, RC_LEAVE, current.task.id))
         } else {
             builder.setContentTitle(context.getString(R.string.notif_postwake_all_done))
                 .setContentText(context.getString(R.string.notif_postwake_margin, state.marginMinutes, exitTime))
@@ -412,14 +439,15 @@ class PostWake @Inject constructor(
         const val ACTION_LATER = "com.ilsecondodasinistra.parakeet.POSTWAKE_LATER"
         const val ACTION_SKIP = "com.ilsecondodasinistra.parakeet.POSTWAKE_SKIP"
         const val ACTION_ON_TIME = "com.ilsecondodasinistra.parakeet.POSTWAKE_ON_TIME"
+        const val ACTION_LEAVE = "com.ilsecondodasinistra.parakeet.POSTWAKE_LEAVE"
         const val EXTRA_TASK = "task"
         private const val NOTIFICATION_ID = 20
         private const val RC_TICK = 20
         private const val RC_DONE = 21
         private const val RC_LATER = 22
         private const val RC_OPEN = 23
-        private const val RC_SKIP = 24
         const val RC_ON_TIME = 25
+        private const val RC_LEAVE = 26
         private const val ALERT_ID = 21
         private const val SUMMARY_ID = 22
         private const val SUMMARY_TIMEOUT_MILLIS = 6 * 3600_000L
@@ -456,7 +484,7 @@ fun summaryText(context: Context, log: MorningLog): String = when (val s = Morni
     null -> ""
 }
 
-/** Notification buttons ("Done", "Do it later", "Skip for today") and the wake-up at each moment the timeline moves on. */
+/** Notification buttons ("Done", "Do it later", "I'm leaving now") and the wake-up at each moment the timeline moves on. */
 @AndroidEntryPoint
 class PostWakeReceiver : BroadcastReceiver() {
     @Inject lateinit var postWake: PostWake
@@ -470,6 +498,7 @@ class PostWakeReceiver : BroadcastReceiver() {
                     PostWake.ACTION_DONE -> postWake.act(taskId, PostWakeAction.DONE)
                     PostWake.ACTION_LATER -> postWake.act(taskId, PostWakeAction.DEFER)
                     PostWake.ACTION_SKIP -> postWake.act(taskId, PostWakeAction.SKIP)
+                    PostWake.ACTION_LEAVE -> postWake.leave()
                     PostWake.ACTION_ON_TIME -> {
                         postWake.confirmOnTime()
                         NotificationManagerCompat.from(context).cancel(ExitAlarmReceiver.NOTIFICATION_ID)
