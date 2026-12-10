@@ -42,6 +42,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
@@ -184,7 +185,7 @@ fun PostWakeScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "ring") { RingHeader(state, callout, onLockScreen, lightHeader, onDismissCallout = { callout = null }) { ringCenter = it } }
+                    item(key = "ring") { RingHeader(state, callout, onLockScreen, lightHeader, onBack = onClose, onDismissCallout = { callout = null }) { ringCenter = it } }
                     if (showSummary && (state.allResolved || state.exitDue)) {
                         // What the saved morning says (the user may have put it right), else what this timeline says
                         (closing ?: MorningLogBuilder.close(MorningLog(0, 0, null, 0, null, null), state) { null }?.let(MorningSummary::of))?.let { s ->
@@ -240,13 +241,19 @@ private fun HeaderContainer(onLockScreen: Boolean, modifier: Modifier, content: 
 }
 
 @Composable
-private fun RingHeader(state: TimelineState, callout: Callout?, onLockScreen: Boolean, light: Boolean, onDismissCallout: () -> Unit, onRingCenter: (Offset) -> Unit) {
+private fun RingHeader(state: TimelineState, callout: Callout?, onLockScreen: Boolean, light: Boolean, onBack: () -> Unit, onDismissCallout: () -> Unit, onRingCenter: (Offset) -> Unit) {
     val accent = if (light) MaterialTheme.colorScheme.primary else ParakeetLime
     val soft = (if (light) MaterialTheme.colorScheme.onBackground else Color.White).copy(alpha = 0.65f)
     val dot = if (light) MaterialTheme.colorScheme.onBackground else Color.White
     HeaderContainer(onLockScreen || light, Modifier.padding(bottom = 12.dp)) {
-        Text(stringResource(R.string.postwake_title).uppercase(), style = OverlineStyle, color = accent.copy(alpha = 0.9f))
-        Spacer(Modifier.height(12.dp))
+        // The way back is at the top, where the thumb finds it however long the list is
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.cd_back), tint = accent)
+            }
+            Text(stringResource(R.string.postwake_title).uppercase(), style = OverlineStyle, color = accent.copy(alpha = 0.9f))
+        }
+        Spacer(Modifier.height(4.dp))
         val ringDescription = stringResource(R.string.cd_postwake_ring)
         Box(Modifier.fillMaxWidth()) {
         SegmentedRing(
