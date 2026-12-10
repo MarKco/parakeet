@@ -96,8 +96,8 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                 }
 
                 // The coloured (not yet elapsed) part of an arc from [a0] to [a1]: the plain colour, or for the head of a
-                // block a gradient from the faint track to the colour of its first dot, then dot to dot, and the colour
-                // of the head again after the last one. Drawn in a frame turned so that [a0] is at angle 0: the
+                // block, before each dot, a gradient from the faint track to the colour of that dot (so each starts again
+                // from the track, with no muddy mix of two dot colours), and the colour of the head after the last one. Drawn in a frame turned so that [a0] is at angle 0: the
                 // gradient never wraps around the sweep's origin (its stops are fractions of the whole circle).
                 fun coloured(color: Color, a0: Float, a1: Float, dots: List<InnerDot>, start: Float, end: Float) {
                     val from = maxOf(a0, now)
@@ -105,7 +105,11 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                     if (dots.isEmpty()) return arc(color, from, a1)
                     val stops = buildList {
                         add(0f to color.copy(alpha = TRACK_ALPHA))
-                        dots.forEach { add(((start + (end - start) * it.fraction - a0) / 360f).coerceIn(0f, 1f) to it.color) }
+                        dots.forEach {
+                            // The track again, a hair after the previous dot: the next gradient starts over
+                            if (size > 1) add(minOf(last().first + 0.002f, 1f) to color.copy(alpha = TRACK_ALPHA))
+                            add(((start + (end - start) * it.fraction - a0) / 360f).coerceIn(0f, 1f) to it.color)
+                        }
                         add(minOf(last().first + 0.002f, 1f) to color)
                         add(1f to color)
                     }
