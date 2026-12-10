@@ -50,7 +50,7 @@ data class StepState(
     val alongside: Boolean = false,
     /** Taken as done when the user left ([PostWakeAction.LEAVE]): not timed, it takes no time on the ring. */
     val atLeave: Boolean = false,
-    /** An activity of a block, still waiting for its head ([StepStatus.UPCOMING]): it only gets a tick; the head carries the time. */
+    /** The head of the block this activity is inside (waiting for it, or done with it): it only gets a tick; the head carries the time. */
     val innerOf: Long? = null,
 )
 
@@ -203,7 +203,7 @@ object PostWakeTimeline {
                 if (ticked != null || action != PostWakeAction.SKIP) {
                     segments += StepState(
                         inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true,
-                        atLeave = ticked == null && action == PostWakeAction.LEAVE,
+                        atLeave = ticked == null && action == PostWakeAction.LEAVE, innerOf = headId,
                     )
                 } else {
                     val place = queue.indexOfFirst { it.colorIndex > index }
@@ -325,7 +325,7 @@ object PostWakeTimeline {
                 if (inner.id in finalized) continue
                 val index = tasks.indexOfFirst { it.id == inner.id }
                 val ticked = tickOf(inner.id, nowMillis)
-                segments += if (ticked != null) StepState(inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true)
+                segments += if (ticked != null) StepState(inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true, innerOf = headId)
                 else StepState(inner, StepStatus.UPCOMING, cursor, cursor, cursor, index, false, innerOf = headId)
             }
         }

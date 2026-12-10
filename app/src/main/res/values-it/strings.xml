@@ -221,6 +221,9 @@
     <string name="routine_copy_name">%1$s (copia)</string>
     <string name="routine_tasks_empty">Nessuna attività: aggiungi quelle che fai in questa routine.</string>
     <string name="routine_remove_task">Togli %1$s da questa routine</string>
+    <string name="routine_together">insieme</string>
+    <string name="routine_do_together">Fai insieme a quella sopra</string>
+    <string name="routine_separate">Separa</string>
     <string name="routine_pick_title">Aggiungi a questa routine</string>
     <string name="routine_pick_empty">Tutte le tue attività sono già in questa routine.</string>
     <string name="routine_pick_new">Nuova attività</string>
@@ -334,6 +337,7 @@
     <string name="cd_postwake_start">Inizia ora questa attività</string>
     <string name="cd_postwake_revive">Rimetti questa attività in lista</string>
     <string name="postwake_leave">Esco ora</string>
+    <string name="postwake_with_head">Insieme a %1$s</string>
     <string name="postwake_left_at">Uscito alle %1$s</string>
     <string name="postwake_alongside">Fatta insieme</string>
     <string name="postwake_alongside_revive">Fatta insieme \u00b7 tocca per annullare</string>

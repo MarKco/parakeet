@@ -93,4 +93,16 @@ object TaskOrder {
 
     /** Putting [id] under its predecessor in its block (or taking it out): [together] true makes it inner. */
     fun withAlongside(alongside: Set<Long>, id: Long, together: Boolean): Set<Long> = if (together) alongside + id else alongside - id
+
+    /**
+     * Takes [id] out of [order]. If it headed a block, its first inner activity becomes the head of the rest
+     * (it keeps its own minutes). Returns the new order and the new inner set.
+     */
+    fun removed(order: List<Long>, alongside: Set<Long>, id: Long): Pair<List<Long>, Set<Long>> {
+        val i = order.indexOf(id)
+        if (i < 0) return order to alongside
+        val next = order.getOrNull(i + 1)
+        val promote = id !in alongside && next != null && next in alongside
+        return (order - id) to (alongside - id - (if (promote) setOf(next!!) else emptySet()))
+    }
 }

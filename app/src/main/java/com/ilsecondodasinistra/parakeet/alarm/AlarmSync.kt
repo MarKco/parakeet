@@ -88,7 +88,7 @@ class AlarmSync @Inject constructor(
 
     /** Routines as the plan sees them: in simple mode without their weekdays (kept in the database). */
     private suspend fun routinesFor(simple: Boolean) =
-        plan.currentRoutines().let { list -> if (simple) list.map { it.copy(days = emptySet()) } else list }
+        plan.currentRoutines().let { list -> if (simple) list.map { it.copy(days = emptySet(), alongside = emptySet()) } else list }
 
     /** What [date] looked like in the plan (routine, activities, exit): used after the alarm rang. */
     suspend fun dayFor(date: LocalDate): DaySchedule {

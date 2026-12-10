@@ -67,6 +67,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.LinkOff
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -175,7 +179,7 @@ fun RoutinesScreen(state: MainUiState, viewModel: MainViewModel, onBack: () -> U
                 items(state.routines, key = { it.id }) { r ->
                     RoutineCard(
                         routine = r,
-                        totalMinutes = state.tasks.filter { it.id in r.taskIds }.sumOf { it.minutes },
+                        totalMinutes = TaskOrder.minutes(r.taskIds, r.alongside, state.tasks),
                         onClick = { onEdit(r.id) },
                         onToggle = { on ->
                             // Switching on over days another routine that is on covers: explain instead of doing it
@@ -333,6 +337,8 @@ fun RoutineEditorScreen(
     var days by rememberSaveable { mutableStateOf(existing?.days?.map { it.value } ?: emptyList()) }
     var exit by rememberSaveable { mutableStateOf((existing?.exitTime ?: template?.exitTime ?: LocalTime.of(8, 0)).toSecondOfDay()) }
     var taskIds by rememberSaveable { mutableStateOf(existing?.taskIds ?: template?.taskIds ?: emptyList()) }
+    // Activities done alongside the one above them (blocks); cleaned against the order on use
+    var alongsideIds by rememberSaveable { mutableStateOf((existing ?: template)?.alongside?.toList() ?: emptyList()) }
     var enabled by rememberSaveable { mutableStateOf(existing?.enabled ?: true) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
     var addTask by rememberSaveable { mutableStateOf(false) }
@@ -356,6 +362,7 @@ fun RoutineEditorScreen(
     // The activities of the routine in their order (the "time for the unexpected" last)
     val ordered = TaskOrder.normalize(taskIds, state.tasks)
     val routineTasks = ordered.mapNotNull { id -> state.tasks.firstOrNull { it.id == id }?.withEdit() }
+    val inner = TaskOrder.cleanAlongside(ordered, alongsideIds.toSet(), state.tasks)
     val lazyListState = rememberLazyListState()
     val reorderState = rememberReorderableLazyListState(lazyListState) { from, to ->
         val f = from.key as? Long
@@ -363,9 +370,14 @@ fun RoutineEditorScreen(
         val i = ordered.indexOf(f ?: -1L)
         val j = ordered.indexOf(t ?: -1L)
         val buffers = state.tasks.filter { it.buffer }.map { it.id }.toSet()
-        if (i >= 0 && j >= 0 && f !in buffers && t !in buffers) taskIds = TaskOrder.move(ordered, i, j)
+        if (i >= 0 && j >= 0 && f !in buffers && t !in buffers) {
+            // a head takes its block along, an inner row moves alone
+            val moved = TaskOrder.moveBlock(ordered, inner, i, j)
+            taskIds = moved
+            alongsideIds = TaskOrder.cleanAlongside(moved, inner, state.tasks).toList()
+        }
     }
-    val total = routineTasks.sumOf { it.minutes }
+    val total = TaskOrder.minutes(ordered, inner, state.tasks)
     val labels = remember(state.tasks, state.routines) { TaskLabels.of(state.tasks, state.routines) }
     // Other routines as they will be once saved; only those that are on can clash, and only with a routine that is on
     val others = state.routines.filter { it.id != routineId }.map { if (it.id in disabledOthers) it.copy(enabled = false) else it }
@@ -389,6 +401,7 @@ fun RoutineEditorScreen(
         color = color,
         exitTime = exitTime,
         taskIds = TaskOrder.normalize(taskIds, state.tasks),
+        alongside = inner,
         days = daySet,
         enabled = enabled,
         position = existing?.position ?: 0,
@@ -537,24 +550,72 @@ fun RoutineEditorScreen(
                         )
                     }
                 }
-                items(routineTasks, key = { it.id }) { task ->
+                itemsIndexed(routineTasks, key = { _, task -> task.id }) { idx, task ->
+                    val isInner = task.id in inner
+                    val previous = routineTasks.getOrNull(idx - 1)
+                    val next = routineTasks.getOrNull(idx + 1)
+                    val headsBlock = !isInner && next != null && next.id in inner
+                    val inBlock = isInner || headsBlock
+                    val lastOfBlock = inBlock && (next == null || next.id !in inner)
+                    // How many inner rows the block above this row already holds: at most TaskOrder.MAX_INNER
+                    val blockInner = run {
+                        var n = 0
+                        var k = idx - 1
+                        while (k >= 0 && routineTasks[k].id in inner) { n++; k-- }
+                        n
+                    }
+                    val connectorShown = previous != null && !task.buffer && !previous.buffer
                     ReorderableItem(reorderState, key = task.id, enabled = !task.buffer) { isDragging ->
-                        RoutineTaskRow(
-                            task = task,
-                            color = Color(color),
-                            dragging = isDragging,
-                            handle = if (task.buffer) null else Modifier.draggableHandle(),
-                            onMove = { delta ->
-                                val i = ordered.indexOf(task.id)
-                                val movable = routineTasks.count { !it.buffer }
-                                if (i >= 0 && i + delta in 0 until movable) taskIds = TaskOrder.move(ordered, i, i + delta)
-                            },
-                            onEdit = { editingId = task.id },
-                            onRemove = {
-                                taskIds = taskIds - task.id
-                                editsRaw = editsRaw.filterNot { parseEdit(it)?.taskId == task.id }
-                            },
-                        )
+                        // The rail of the block runs along the connector and the row, so the rows read as one piece
+                        Column(
+                            if (inBlock) Modifier.drawBlockRail(BlockRail(first = headsBlock, last = lastOfBlock), Color(color).copy(alpha = 0.75f), if (headsBlock && connectorShown) 28.dp else 0.dp)
+                            else Modifier,
+                        ) {
+                            if (previous != null && !task.buffer && !previous.buffer) {
+                                BlockConnector(
+                                    together = isInner,
+                                    enabled = isInner || blockInner < TaskOrder.MAX_INNER,
+                                    railColor = Color(color),
+                                    onClick = {
+                                        alongsideIds = (if (isInner) inner - task.id else inner + task.id).toList()
+                                    },
+                                )
+                            }
+                            RoutineTaskRow(
+                                task = task,
+                                color = Color(color),
+                                dragging = isDragging,
+                                handle = if (task.buffer) null else Modifier.draggableHandle(),
+                                alongside = isInner,
+                                indent = if (isInner) 28.dp else if (inBlock) 12.dp else 0.dp,
+                                onMove = { delta ->
+                                    val i = ordered.indexOf(task.id)
+                                    val movable = routineTasks.count { !it.buffer }
+                                    if (i >= 0 && i + delta in 0 until movable) {
+                                        // a head jumps over a whole block, an inner row over one row
+                                        val blocks = TaskOrder.blocks(ordered, inner)
+                                        val target = if (task.id in inner) i + delta else {
+                                            val bi = blocks.indexOfFirst { it.first() == task.id }
+                                            val other = blocks.getOrNull(bi + delta)
+                                            if (other == null || other.first() in state.tasks.filter { it.buffer }.map { it.id }) -1
+                                            else if (delta > 0) ordered.indexOf(other.first()) else ordered.indexOf(other.first())
+                                        }
+                                        if (target >= 0) {
+                                            val moved = TaskOrder.moveBlock(ordered, inner, i, target)
+                                            taskIds = moved
+                                            alongsideIds = TaskOrder.cleanAlongside(moved, inner, state.tasks).toList()
+                                        }
+                                    }
+                                },
+                                onEdit = { editingId = task.id },
+                                onRemove = {
+                                    val (ids, rest) = TaskOrder.removed(ordered, inner, task.id)
+                                    taskIds = ids
+                                    alongsideIds = rest.toList()
+                                    editsRaw = editsRaw.filterNot { parseEdit(it)?.taskId == task.id }
+                                },
+                            )
+                        }
                     }
                 }
                 item {
@@ -715,14 +776,17 @@ private fun Label(res: Int) {
  * tap to edit, X to take it out of this routine (it stays in the catalog).
  */
 @Composable
-private fun RoutineTaskRow(task: Task, color: Color, dragging: Boolean, handle: Modifier?, onMove: (delta: Int) -> Unit, onEdit: () -> Unit, onRemove: () -> Unit) {
+private fun RoutineTaskRow(
+    task: Task, color: Color, dragging: Boolean, handle: Modifier?, onMove: (delta: Int) -> Unit, onEdit: () -> Unit, onRemove: () -> Unit,
+    alongside: Boolean = false, indent: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     val up = stringResource(R.string.reorder_move_up)
     val down = stringResource(R.string.reorder_move_down)
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (dragging) color.copy(alpha = 0.32f) else color.copy(alpha = 0.16f),
+        color = if (dragging) color.copy(alpha = 0.32f) else color.copy(alpha = if (alongside) 0.09f else 0.16f),
         shadowElevation = if (dragging) 8.dp else 0.dp,
-        modifier = Modifier.fillMaxWidth().then(
+        modifier = Modifier.fillMaxWidth().padding(start = indent).then(
             if (handle != null) Modifier.semantics { customActions = listOf(CustomAccessibilityAction(up) { onMove(-1); true }, CustomAccessibilityAction(down) { onMove(1); true }) }
             else Modifier,
         ),
@@ -749,13 +813,72 @@ private fun RoutineTaskRow(task: Task, color: Color, dragging: Boolean, handle: 
                 )
             }
             Text(task.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(formatDuration(task.minutes), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (alongside) {
+                // No time of its own: it is done while the activity above it runs
+                Text(
+                    stringResource(R.string.routine_together), style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp),
+                )
+            } else {
+                Text(formatDuration(task.minutes), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             IconButton(onClick = onEdit) {
                 Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.cd_edit_task, task.name), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             }
             IconButton(onClick = onRemove) {
                 Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.routine_remove_task, task.name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
+    }
+}
+
+/** Where a row sits in a block: the first (the head) and/or the last one, for the rail that hugs the block. */
+private data class BlockRail(val first: Boolean, val last: Boolean)
+
+/**
+ * The rail of a block, on its left: a bar from the head down to the last inner row, like the arm of a C. It also bridges the
+ * gap to the row below (and, for the head, nothing above it), so the rows read as one piece.
+ */
+private fun Modifier.drawBlockRail(rail: BlockRail, color: Color, topInset: androidx.compose.ui.unit.Dp): Modifier = drawBehind {
+    val w = 5.dp.toPx()
+    val gap = 8.dp.toPx()
+    val x = 2.dp.toPx()
+    val top = if (rail.first) topInset.toPx() else -gap
+    val bottom = size.height
+    val r = 3.dp.toPx()
+    val path = androidx.compose.ui.graphics.Path().apply {
+        addRoundRect(
+            androidx.compose.ui.geometry.RoundRect(
+                x, top, x + w, bottom,
+                topLeftCornerRadius = if (rail.first) androidx.compose.ui.geometry.CornerRadius(r) else androidx.compose.ui.geometry.CornerRadius.Zero,
+                topRightCornerRadius = if (rail.first) androidx.compose.ui.geometry.CornerRadius(r) else androidx.compose.ui.geometry.CornerRadius.Zero,
+                bottomLeftCornerRadius = if (rail.last) androidx.compose.ui.geometry.CornerRadius(r) else androidx.compose.ui.geometry.CornerRadius.Zero,
+                bottomRightCornerRadius = if (rail.last) androidx.compose.ui.geometry.CornerRadius(r) else androidx.compose.ui.geometry.CornerRadius.Zero,
+            ),
+        )
+    }
+    drawPath(path, color)
+}
+
+/**
+ * Between two rows: tap to do the lower one together with the one above it (it joins their block), or to separate it again.
+ * Disabled when the block already holds as many as it can.
+ */
+@Composable
+private fun BlockConnector(together: Boolean, enabled: Boolean, railColor: Color, onClick: () -> Unit) {
+    val label = stringResource(if (together) R.string.routine_separate else R.string.routine_do_together)
+    Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
+        TextButton(
+            onClick = onClick, enabled = enabled,
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+            modifier = Modifier.heightIn(min = 28.dp),
+        ) {
+            Icon(
+                if (together) Icons.Filled.LinkOff else Icons.Filled.Link, contentDescription = null,
+                tint = if (together) railColor else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

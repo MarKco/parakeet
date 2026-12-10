@@ -408,7 +408,10 @@ private fun StepRow(
     val contentAlpha by animateFloatAsState(if (faded) 0.38f else 1f, tween(SLIDE_MILLIS), label = "rowAlpha")
     val blurRadius by animateDpAsState(if (faded) 1.6.dp else 0.dp, tween(SLIDE_MILLIS), label = "rowBlur")
     val beyondDescription = stringResource(R.string.cd_postwake_beyond)
-    val startable = step.status == StepStatus.UPCOMING && state.currentIndex >= 0
+    val tickable = step.status == StepStatus.UPCOMING && state.currentIndex >= 0
+    // An activity of a block has no time of its own and cannot be started: only ticked
+    val startable = tickable && step.innerOf == null
+    val headName = step.innerOf?.let { id -> state.steps.firstOrNull { it.task.id == id }?.task?.name }
     val startLabel = stringResource(R.string.cd_postwake_start)
     // A skipped one, or one ticked as done alongside, can be brought back (by mistake) until the exit
     val revivable = state.canRevive(step)
@@ -416,6 +419,7 @@ private fun StepRow(
     Column(
         modifier
             .fillMaxWidth()
+            .padding(start = if (step.innerOf != null) 20.dp else 0.dp)
             .clip(shape)
             .background(fill)
             // Tapping a waiting activity starts it now: the current one is paused
@@ -442,10 +446,12 @@ private fun StepRow(
                     StepStatus.CURRENT ->
                         if (step.overrun) stringResource(R.string.postwake_late_row, durationText(state.nowMillis - step.plannedEndMillis))
                         else stringResource(R.string.postwake_left, durationText(step.plannedEndMillis - state.nowMillis))
-                    StepStatus.UPCOMING -> stringResource(
-                        if (step.postponed) R.string.postwake_postponed_from else R.string.postwake_from,
-                        Instant.ofEpochMilli(step.startMillis).atZone(ZoneId.systemDefault()).format(TIME),
-                    )
+                    StepStatus.UPCOMING ->
+                        if (headName != null) stringResource(R.string.postwake_with_head, headName)
+                        else stringResource(
+                            if (step.postponed) R.string.postwake_postponed_from else R.string.postwake_from,
+                            Instant.ofEpochMilli(step.startMillis).atZone(ZoneId.systemDefault()).format(TIME),
+                        )
                     StepStatus.SKIPPED -> stringResource(if (revivable) R.string.postwake_skipped_revive else R.string.postwake_skipped)
                     StepStatus.DONE -> when {
                         step.alongside -> stringResource(if (revivable) R.string.postwake_alongside_revive else R.string.postwake_alongside)
@@ -471,8 +477,8 @@ private fun StepRow(
                     Box(Modifier.size(8.dp).clip(CircleShape).background(LateColor).semantics { contentDescription = beyondDescription })
                     Spacer(Modifier.width(8.dp))
                 }
-                Text(formatDuration(step.task.minutes), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.65f))
-                if (startable) {
+                if (step.innerOf == null) Text(formatDuration(step.task.minutes), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.65f))
+                if (tickable) {
                     // Done meanwhile, alongside the current one: ticked without starting it
                     Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { onAlongside(step.task.id) }, modifier = Modifier.size(40.dp)) {

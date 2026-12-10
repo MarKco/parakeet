@@ -235,6 +235,9 @@
     <string name="routine_copy_name">%1$s (copy)</string>
     <string name="routine_tasks_empty">No activities yet: add the ones you do in this routine.</string>
     <string name="routine_remove_task">Remove %1$s from this routine</string>
+    <string name="routine_together">together</string>
+    <string name="routine_do_together">Do together with the one above</string>
+    <string name="routine_separate">Separate</string>
     <string name="routine_pick_title">Add to this routine</string>
     <string name="routine_pick_empty">All your activities are already in this routine.</string>
     <string name="routine_pick_new">New activity</string>
@@ -348,6 +351,7 @@
     <string name="cd_postwake_start">Start this activity now</string>
     <string name="cd_postwake_revive">Put this activity back</string>
     <string name="postwake_leave">I\'m leaving now</string>
+    <string name="postwake_with_head">Together with %1$s</string>
     <string name="postwake_left_at">Left at %1$s</string>
     <string name="postwake_alongside">Done alongside</string>
     <string name="postwake_alongside_revive">Done alongside \u00b7 tap to undo</string>
