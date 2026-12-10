@@ -81,8 +81,9 @@ class PostWakeViewModel @Inject constructor(
         // The saved session plus what is not saved yet (of this session only: an older one's leftovers do not count)
         val extra = savedSession?.let { s -> unsaved.filter { it !in s.events && it.atMillis >= s.startedAtMillis } }.orEmpty()
         val session = if (extra.isEmpty()) savedSession else savedSession?.copy(events = savedSession.events + extra)
-        // An event is never in the future of the clock the timeline is read at
-        val now = maxOf(tick, extra.maxOfOrNull { it.atMillis } ?: 0L)
+        // An event is never in the future of the clock the timeline is read at: the tick can be up to a second old, and
+        // once the event is saved it would be ignored (and the screen would flash back) until the next tick
+        val now = maxOf(tick, session?.events?.maxOfOrNull { it.atMillis } ?: 0L)
         val demo = session != null && session.msPerMinute != PostWakeTimeline.MINUTE_MILLIS
         val log = if (session == null || demo) null else logs.firstOrNull { it.epochDay == session.day && it.followed }
         PostWakeUi(
