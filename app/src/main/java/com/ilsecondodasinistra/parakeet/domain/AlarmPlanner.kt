@@ -28,6 +28,8 @@ data class Routine(
     val days: Set<DayOfWeek> = emptySet(),
     val enabled: Boolean = true,
     val position: Int = 0,
+    /** Activities done alongside the one above them (blocks): they take no time of their own. */
+    val alongside: Set<Long> = emptySet(),
 )
 
 /** One-time change for a single date: editing a day IS the override. */
@@ -46,6 +48,7 @@ sealed interface DayPlan {
         val routineId: Long?,
         val exitTime: LocalTime,
         val taskIds: List<Long>,
+        val alongside: Set<Long> = emptySet(),
     ) : DayPlan
 }
 
@@ -59,6 +62,7 @@ data class DaySchedule(
     val oneTime: Boolean,           // comes from a DayPlan, not from the weekly rule
     val skipped: Boolean,           // a weekly alarm exists but is skipped (override or pause)
     val taskIds: List<Long> = emptyList(), // activities of that day, in order (routine's, or the tweaked ones)
+    val alongside: Set<Long> = emptySet(), // those of [taskIds] done alongside the one above (no time of their own)
 ) {
     val rings: Boolean get() = wakeAt != null
 }
@@ -78,17 +82,17 @@ object AlarmPlanner {
         if (pausedUntil != null && !date.isAfter(pausedUntil)) {
             return DaySchedule(date, weekly, null, null, 0, oneTime = false, skipped = weekly != null || override != null)
         }
-        val minutesOf = { ids: List<Long> -> tasks.filter { it.id in ids }.sumOf { it.minutes } }
+        val minutesOf = { ids: List<Long>, inner: Set<Long> -> TaskOrder.minutes(ids, inner, tasks) }
         return when (override) {
             is DayPlan.Skip -> DaySchedule(date, weekly, null, null, 0, oneTime = true, skipped = true)
             is DayPlan.UseRoutine -> routines.firstOrNull { it.id == override.routineId }
-                ?.let { build(date, it, it.exitTime, it.taskIds, minutesOf(it.taskIds), oneTime = true) }
+                ?.let { build(date, it, it.exitTime, it.taskIds, it.alongside, minutesOf(it.taskIds, it.alongside), oneTime = true) }
                 ?: DaySchedule(date, null, null, null, 0, oneTime = true, skipped = false)
             is DayPlan.Custom -> build(
                 date, routines.firstOrNull { it.id == override.routineId },
-                override.exitTime, override.taskIds, minutesOf(override.taskIds), oneTime = true,
+                override.exitTime, override.taskIds, override.alongside, minutesOf(override.taskIds, override.alongside), oneTime = true,
             )
-            null -> weekly?.let { build(date, it, it.exitTime, it.taskIds, minutesOf(it.taskIds), oneTime = false) }
+            null -> weekly?.let { build(date, it, it.exitTime, it.taskIds, it.alongside, minutesOf(it.taskIds, it.alongside), oneTime = false) }
                 ?: DaySchedule(date, null, null, null, 0, oneTime = false, skipped = false)
         }
     }
@@ -133,8 +137,10 @@ object AlarmPlanner {
         else -> fallback
     }
 
-    private fun build(date: LocalDate, routine: Routine?, exit: LocalTime, taskIds: List<Long>, total: Int, oneTime: Boolean): DaySchedule {
+    private fun build(
+        date: LocalDate, routine: Routine?, exit: LocalTime, taskIds: List<Long>, alongside: Set<Long>, total: Int, oneTime: Boolean,
+    ): DaySchedule {
         val exitAt = date.atTime(exit.withSecond(0).withNano(0))
-        return DaySchedule(date, routine, exitAt, exitAt.minusMinutes(total.toLong()), total, oneTime, skipped = false, taskIds = taskIds)
+        return DaySchedule(date, routine, exitAt, exitAt.minusMinutes(total.toLong()), total, oneTime, skipped = false, taskIds = taskIds, alongside = alongside)
     }
 }

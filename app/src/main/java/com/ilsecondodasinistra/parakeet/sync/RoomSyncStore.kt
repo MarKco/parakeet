@@ -3,6 +3,7 @@ package com.ilsecondodasinistra.parakeet.sync
 import androidx.room.withTransaction
 import com.ilsecondodasinistra.parakeet.data.AppDatabase
 import com.ilsecondodasinistra.parakeet.data.DayPlanEntity
+import com.ilsecondodasinistra.parakeet.data.DayTaskIds
 import com.ilsecondodasinistra.parakeet.data.MorningLogDao
 import com.ilsecondodasinistra.parakeet.data.MorningLogEntity
 import com.ilsecondodasinistra.parakeet.data.RoutineEntity
@@ -68,8 +69,10 @@ class RoomSyncStore @Inject constructor(
             }
             val routineRecs = LinkedHashMap<String, RoutineRec>()
             for (r in routines.filter { travels(it.updatedAt) }) {
-                val members = links.filter { it.routineId == r.id }.sortedBy { it.position }.mapNotNull { taskUid[it.taskId] }
-                routineRecs[r.uid] = RoutineRec(r.uid, r.name, r.color, r.exitMinute, r.daysMask, r.enabled, r.position, members, r.updatedAt)
+                val rows = links.filter { it.routineId == r.id }.sortedBy { it.position }
+                val members = rows.mapNotNull { taskUid[it.taskId] }
+                val inner = rows.filter { it.alongside }.mapNotNull { taskUid[it.taskId] }
+                routineRecs[r.uid] = RoutineRec(r.uid, r.name, r.color, r.exitMinute, r.daysMask, r.enabled, r.position, members, inner, r.updatedAt)
             }
             for (d in tombs.filter { it.kind == TombstoneEntity.ROUTINE }) {
                 val live = routineRecs[d.key]
@@ -79,8 +82,10 @@ class RoomSyncStore @Inject constructor(
             for (p in plans.filter { travels(it.updatedAt) && (full || it.epochDay >= minDay) }) {
                 val routineUid = p.routineId?.let { uidOfRoutine[it] ?: return@let "?" }
                 if (routineUid == "?") continue // its routine is gone from here: nothing to share
-                val members = p.taskIds.split(',').mapNotNull { it.trim().toLongOrNull() }.mapNotNull { taskUid[it] }
-                planRecs[p.epochDay.toString()] = DayPlanRec(p.epochDay, p.kind, routineUid, p.exitMinute, members, p.updatedAt)
+                val (ids, innerIds) = DayTaskIds.decode(p.taskIds)
+                val members = ids.mapNotNull { taskUid[it] }
+                val inner = ids.filter { it in innerIds }.mapNotNull { taskUid[it] }
+                planRecs[p.epochDay.toString()] = DayPlanRec(p.epochDay, p.kind, routineUid, p.exitMinute, members, inner, p.updatedAt)
             }
             for (d in tombs.filter { it.kind == TombstoneEntity.DAY_PLAN }) {
                 val day = d.key.toLongOrNull() ?: continue
@@ -107,7 +112,7 @@ class RoomSyncStore @Inject constructor(
         if (seedRoutines.isNotEmpty()) dao.promoteRoutines(seedRoutines, now)
         val traveling = (dao.routines().filter { it.updatedAt > 0 }.map { it.id }).toSet()
         val used = dao.routineTasks().filter { it.routineId in traveling }.map { it.taskId }.toMutableSet()
-        plans.forEach { p -> p.taskIds.split(',').mapNotNullTo(used) { it.trim().toLongOrNull() } }
+        plans.forEach { p -> used += DayTaskIds.ids(p.taskIds) }
         val seedTasks = dao.tasks().filter { it.updatedAt == 0L && it.id in used }.map { it.id }
         if (seedTasks.isNotEmpty()) dao.promoteTasks(seedTasks, now)
     }
@@ -167,17 +172,19 @@ class RoomSyncStore @Inject constructor(
                     }
                 } else {
                     val wanted = rec.taskUids.mapNotNull { taskId[it] }.distinct() // in the order of the routine
+                    val wantedInner = rec.alongsideUids.mapNotNull { taskId[it] }.toSet()
                     val have = local?.let { l -> links.filter { it.routineId == l.id }.sortedBy { it.position }.map { it.taskId } }.orEmpty()
+                    val haveInner = local?.let { l -> links.filter { it.routineId == l.id && it.alongside }.map { it.taskId }.toSet() }.orEmpty()
                     val differs = local == null || local.name != rec.name || local.color != rec.color || local.exitMinute != rec.exitMinute ||
                         local.daysMask != rec.daysMask || local.enabled != rec.enabled || local.position != rec.position ||
-                        (rec.updatedAt > local.updatedAt && wanted != have)
+                        (rec.updatedAt > local.updatedAt && (wanted != have || wantedInner != haveInner))
                     if (local == null && dao.tombstones().any { it.kind == TombstoneEntity.ROUTINE && it.key == rec.uid && it.deletedAt > rec.updatedAt }) continue
                     if (differs && (local == null || rec.updatedAt >= local.updatedAt)) {
                         val e = RoutineEntity(local?.id ?: 0, rec.name, rec.color, rec.exitMinute, rec.daysMask, rec.enabled, rec.position, rec.uid, rec.updatedAt)
                         val id = dao.putRoutine(e).let { if (local != null) local.id else it }
                         if (local == null || rec.updatedAt > local.updatedAt) {
                             dao.removeRoutineTasks(id)
-                            dao.putRoutineTasks(wanted.mapIndexed { i, t -> RoutineTaskEntity(id, t, i) })
+                            dao.putRoutineTasks(wanted.mapIndexed { i, t -> RoutineTaskEntity(id, t, i, t in wantedInner) })
                         }
                         localRoutines[rec.uid] = e.copy(id = id)
                         dao.deleteTombstone(TombstoneEntity.ROUTINE, rec.uid)
@@ -202,7 +209,9 @@ class RoomSyncStore @Inject constructor(
                     if (rid == -1L) continue // its routine has not arrived (or is gone): tried again next round
                     val e = DayPlanEntity(
                         rec.epochDay, rec.kind, rid, rec.exitMinute,
-                        rec.taskUids.mapNotNull { taskId[it] }.joinToString(","), rec.updatedAt,
+                        DayTaskIds.encode(
+                            rec.taskUids.mapNotNull { taskId[it] }, rec.alongsideUids.mapNotNull { taskId[it] }.toSet(),
+                        ), rec.updatedAt,
                     )
                     val differs = local == null || local.kind != e.kind || local.routineId != e.routineId ||
                         local.exitMinute != e.exitMinute || local.taskIds != e.taskIds

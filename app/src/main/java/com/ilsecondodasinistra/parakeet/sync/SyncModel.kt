@@ -26,6 +26,8 @@ data class RoutineRec(
     val enabled: Boolean = true,
     val position: Int = 0,
     val taskUids: List<String> = emptyList(),
+    /** Of [taskUids], the ones done alongside the one above them (blocks, 5.15). Older versions ignore it. */
+    val alongsideUids: List<String> = emptyList(),
     val updatedAt: Long,
     val deleted: Boolean = false,
 )
@@ -38,6 +40,7 @@ data class DayPlanRec(
     val routineUid: String? = null,
     val exitMinute: Int? = null,
     val taskUids: List<String> = emptyList(),
+    val alongsideUids: List<String> = emptyList(),
     val updatedAt: Long,
     val deleted: Boolean = false,
 )

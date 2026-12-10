@@ -30,4 +30,67 @@ object TaskOrder {
         if (from == to || from !in ids.indices || to !in ids.indices) return ids
         return ids.toMutableList().also { it.add(to, it.removeAt(from)) }
     }
+
+    // ---- blocks ("do it together") ---------------------------------------------------------------------
+    // A block is a head and the activities after it that are done alongside it ([alongside]: ids of the inner ones).
+    // Only the head takes time in the plan; the inner ones are ticked on the way.
+
+    /** Most activities that can be done inside one block (besides its head). */
+    const val MAX_INNER = 4
+
+    /**
+     * [alongside] cleaned for [order]: only ids that are in the order, never the cushion, never the first activity
+     * (nothing above it to be alongside), and at most [MAX_INNER] per block (the first ones win).
+     */
+    fun cleanAlongside(order: List<Long>, alongside: Set<Long>, catalog: List<Task>): Set<Long> {
+        val buffers = catalog.filter { it.buffer }.map { it.id }.toSet()
+        val result = LinkedHashSet<Long>()
+        var inBlock = 0
+        order.forEachIndexed { i, id ->
+            if (id in buffers) return@forEachIndexed
+            if (i > 0 && id in alongside && order[i - 1] !in buffers && inBlock < MAX_INNER) {
+                result += id; inBlock++
+            } else inBlock = 0
+        }
+        return result
+    }
+
+    /** The blocks of [order]: each head with its inner ones, in order (a plain activity is a block of one). */
+    fun blocks(order: List<Long>, alongside: Set<Long>): List<List<Long>> {
+        val out = ArrayList<MutableList<Long>>()
+        order.forEach { id -> if (id in alongside && out.isNotEmpty()) out.last() += id else out += mutableListOf(id) }
+        return out
+    }
+
+    /** Minutes of the plan: only the heads count, the inner ones are done alongside. */
+    fun minutes(order: List<Long>, alongside: Set<Long>, catalog: List<Task>): Int {
+        val byId = catalog.associateBy { it.id }
+        return order.filter { it !in alongside }.sumOf { byId[it]?.minutes ?: 0 }
+    }
+
+    /**
+     * Moves the head at [from] (with its inner ones) so that it ends up at [to], both positions in [order]. An inner
+     * row moves alone. The result is not cleaned: use [cleanAlongside] on it.
+     */
+    fun moveBlock(order: List<Long>, alongside: Set<Long>, from: Int, to: Int): List<Long> {
+        if (from == to || from !in order.indices || to !in order.indices) return order
+        val id = order[from]
+        if (id in alongside) return move(order, from, to)
+        var end = from + 1
+        while (end < order.size && order[end] in alongside) end++
+        if (to in from until end) return order // dropped on its own inner rows
+        val moving = order.subList(from, end).toList()
+        val rest = order.filterIndexed { i, _ -> i < from || i >= end }
+        // the position of [to] in what is left: after it when moving down (past its whole block), before it when moving up
+        val anchor = order[to]
+        var at = rest.indexOf(anchor)
+        if (to > from) {
+            at++
+            while (at < rest.size && rest[at] in alongside) at++
+        }
+        return rest.subList(0, at) + moving + rest.subList(at, rest.size)
+    }
+
+    /** Putting [id] under its predecessor in its block (or taking it out): [together] true makes it inner. */
+    fun withAlongside(alongside: Set<Long>, id: Long, together: Boolean): Set<Long> = if (together) alongside + id else alongside - id
 }

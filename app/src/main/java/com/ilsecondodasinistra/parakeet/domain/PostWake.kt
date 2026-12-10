@@ -50,6 +50,8 @@ data class StepState(
     val alongside: Boolean = false,
     /** Taken as done when the user left ([PostWakeAction.LEAVE]): not timed, it takes no time on the ring. */
     val atLeave: Boolean = false,
+    /** An activity of a block, still waiting for its head ([StepStatus.UPCOMING]): it only gets a tick; the head carries the time. */
+    val innerOf: Long? = null,
 )
 
 data class TimelineState(
@@ -108,7 +110,7 @@ data class TimelineState(
 
     /** "Do it later" and starting another activity only make sense while another task is waiting. */
     val canDefer: Boolean
-        get() = currentIndex >= 0 && steps.any { it.status == StepStatus.UPCOMING }
+        get() = currentIndex >= 0 && steps.any { it.status == StepStatus.UPCOMING && it.innerOf == null }
 
     val canSkip: Boolean get() = currentIndex >= 0
 
@@ -157,20 +159,58 @@ object PostWakeTimeline {
         msPerMinute: Long = MINUTE_MILLIS,
         bufferMillis: Long = 0,
         startAtMillis: Long = wakeAtMillis,
+        alongside: Set<Long> = emptySet(),
     ): TimelineState {
         // The plan starts when the alarm was stopped, not at the scheduled wake-up: a snooze in between is time lost
         // from the cushion (and from the lead, then into lateness), the first activity keeps all its minutes.
         val planStart = maxOf(wakeAtMillis, minOf(startAtMillis, nowMillis))
         val segments = ArrayList<StepState>(tasks.size)
-        val queue = ArrayDeque(tasks.mapIndexed { i, t -> Slot(i, t, t.minutes * msPerMinute, false) })
+        // Blocks: an activity done alongside the one above it has no slot, it rides with its head (the nearest one above)
+        val headOf = HashMap<Long, Long>() // inner id -> head id
+        val innerOf = HashMap<Long, MutableList<Task>>() // head id -> its inner activities, in order
+        run {
+            var head: Task? = null
+            for (t in tasks) {
+                if (t.id in alongside && head != null) { headOf[t.id] = head.id; innerOf.getOrPut(head.id) { mutableListOf() } += t } else head = t
+            }
+        }
+        val queue = ArrayDeque(tasks.mapIndexedNotNull { i, t -> if (t.id in headOf) null else Slot(i, t, t.minutes * msPerMinute, false) })
+        val finalized = HashSet<Long>() // inner activities whose head is resolved: they are normal rows from there on
         val consumed = HashSet<Int>() // an event ends exactly one slot, never the one it just opened
         // Events about a task that is not the current one: they apply once the slot they happened in is over
         val loose = events.indices.filter { events[it].action in LOOSE && events[it].atMillis <= nowMillis }
         val looseDone = HashSet<Int>()
         var leftAt: Long? = null
-        val listOrder = tasks.map { it.id }.toMutableList() // the order of the rows: only "later" changes it
+        var listOrder = tasks.map { it.id } // the order of the rows: only "later" changes it
         var cursor = planStart
         var currentFound = false
+
+        /** The last tick of [id] up to [upTo]: when it was ticked as done alongside, null when not (or ticked and undone). */
+        fun tickOf(id: Long, upTo: Long): Long? = events
+            .filter { it.taskId == id && it.action in LOOSE && it.atMillis <= upTo }
+            .maxWithOrNull(compareBy { it.atMillis })?.takeIf { it.action == PostWakeAction.ALONGSIDE }?.atMillis
+
+        /**
+         * The head [headId] is resolved at [at] ([action]: DONE, SKIP or LEAVE): its inner activities that were ticked stay
+         * done alongside; the others are done with it (DONE, LEAVE) or become activities of their own in the queue (SKIP).
+         */
+        fun finalizeInner(headId: Long, at: Long, action: PostWakeAction) {
+            for (inner in innerOf[headId].orEmpty()) {
+                if (!finalized.add(inner.id)) continue
+                for (r in loose) if (events[r].taskId == inner.id && events[r].atMillis <= at) looseDone += r
+                val index = tasks.indexOfFirst { it.id == inner.id }
+                val ticked = tickOf(inner.id, at)
+                if (ticked != null || action != PostWakeAction.SKIP) {
+                    segments += StepState(
+                        inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true,
+                        atLeave = ticked == null && action == PostWakeAction.LEAVE,
+                    )
+                } else {
+                    val place = queue.indexOfFirst { it.colorIndex > index }
+                    queue.add(if (place < 0) queue.size else place, Slot(index, inner, inner.minutes * msPerMinute, false))
+                }
+            }
+        }
         while (queue.isNotEmpty()) {
             val slot = queue.removeFirst()
             val task = slot.task
@@ -206,9 +246,12 @@ object PostWakeTimeline {
                                 queue.addLast(rest)
                             } else {
                                 queue.add(1, rest)
-                                val a = listOrder.indexOf(task.id)
-                                val b = listOrder.indexOf(next.task.id)
-                                if (a >= 0 && b >= 0) { listOrder[a] = next.task.id; listOrder[b] = task.id }
+                                // the two blocks of rows (a head and its inner ones) trade places
+                                val blocks = TaskOrder.blocks(listOrder, headOf.keys).toMutableList()
+                                val a = blocks.indexOfFirst { it.first() == task.id }
+                                val b = blocks.indexOfFirst { it.first() == next.task.id }
+                                if (a >= 0 && b >= 0) { val tmp = blocks[a]; blocks[a] = blocks[b]; blocks[b] = tmp }
+                                listOrder = blocks.flatten()
                             }
                         } else {
                             // The chosen one goes first; the rest of this one goes back to its place by original order
@@ -234,12 +277,16 @@ object PostWakeTimeline {
             val flagged = if (open && state.endMillis > exitAtMillis) state.copy(beyondExit = true) else state
             segments += flagged
             cursor = flagged.endMillis
+            if (event != null && (event.action == PostWakeAction.DONE || event.action == PostWakeAction.SKIP || event.action == PostWakeAction.LEAVE)) {
+                finalizeInner(task.id, event.atMillis, event.action)
+            }
             if (event?.action == PostWakeAction.LEAVE) {
                 // Leaving: whatever is still open was done (the user just did not tick it), at no time on the ring
                 leftAt = event.atMillis
                 while (queue.isNotEmpty()) {
                     val rest = queue.removeFirst()
                     segments += StepState(rest.task, StepStatus.DONE, cursor, cursor, cursor, rest.colorIndex, rest.postponed, atLeave = true)
+                    finalizeInner(rest.task.id, event.atMillis, PostWakeAction.LEAVE)
                 }
                 continue
             }
@@ -247,6 +294,7 @@ object PostWakeTimeline {
                 if (r in looseDone || (events[r].atMillis > cursor && queue.isNotEmpty())) continue
                 looseDone += r
                 val id = events[r].taskId
+                if (id in headOf && id !in finalized) continue // an inner activity of an open block: its state is read from the events at the end
                 val index = tasks.indexOfFirst { it.id == id }
                 if (index < 0) continue
                 val last = segments.lastOrNull { it.task.id == id }
@@ -254,7 +302,7 @@ object PostWakeTimeline {
                     PostWakeAction.REVIVE -> {
                         // Skipped (or ticked) by mistake: it waits again at its place in the original order
                         val back = last?.status == StepStatus.SKIPPED || (last?.status == StepStatus.DONE && last.alongside)
-                        if (!back || queue.any { it.task.id == id }) continue
+                        if (!back || queue.any { it.task.id == id } || id in headOf && id !in finalized) continue
                         val place = queue.indexOfFirst { it.colorIndex > index }
                         queue.add(if (place < 0) queue.size else place, Slot(index, tasks[index], tasks[index].minutes * msPerMinute, false))
                     }
@@ -265,11 +313,23 @@ object PostWakeTimeline {
                         queue.removeAll { it.task.id == id }
                         val at = flagged.startMillis
                         segments.add(segments.size - 1, StepState(tasks[index], StepStatus.DONE, at, at, at, index, waiting.first().postponed, alongside = true))
+                        finalizeInner(id, events[r].atMillis, PostWakeAction.DONE)
                     }
                     else -> Unit
                 }
             }
         }
+        // The inner activities of blocks that are still open: ticked, or waiting for their head to be done
+        for ((headId, inners) in innerOf) {
+            for (inner in inners) {
+                if (inner.id in finalized) continue
+                val index = tasks.indexOfFirst { it.id == inner.id }
+                val ticked = tickOf(inner.id, nowMillis)
+                segments += if (ticked != null) StepState(inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true)
+                else StepState(inner, StepStatus.UPCOMING, cursor, cursor, cursor, index, false, innerOf = headId)
+            }
+        }
+        for (r in loose) if (events[r].taskId in headOf && events[r].taskId !in finalized) looseDone += r
         // The list shows each task once, at its latest slot
         val lastSlot = HashMap<Long, Int>()
         segments.forEachIndexed { i, s -> lastSlot[s.task.id] = i }

@@ -90,6 +90,8 @@ data class PostWakeSession(
     val startedAtMillis: Long = wakeAtMillis,
     /** The "you are running late" alert was already shown this morning: it comes once. */
     val lateAlerted: Boolean = false,
+    /** Of [taskIds], the ones done alongside the one above (blocks): they have no slot of their own. */
+    val alongside: Set<Long> = emptySet(),
 )
 
 data class Settings(
@@ -231,7 +233,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             day = day,
             wakeAtMillis = wake,
             exitAtMillis = exit,
-            taskIds = this[Keys.pwTaskIds].orEmpty().split(',').mapNotNull { it.toLongOrNull() },
+            taskIds = DayTaskIds.ids(this[Keys.pwTaskIds].orEmpty()),
+            alongside = DayTaskIds.decode(this[Keys.pwTaskIds].orEmpty()).second,
             msPerMinute = this[Keys.pwScale] ?: PostWakeTimeline.MINUTE_MILLIS,
             events = PostWakeTimeline.decode(this[Keys.pwEvents]),
             startedAtMillis = this[Keys.pwStartedAt] ?: wake, // a session saved before this existed starts at the wake-up
@@ -360,7 +363,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.pwDay] = session.day
         it[Keys.pwWake] = session.wakeAtMillis
         it[Keys.pwExit] = session.exitAtMillis
-        it[Keys.pwTaskIds] = session.taskIds.joinToString(",")
+        it[Keys.pwTaskIds] = DayTaskIds.encode(session.taskIds, session.alongside)
         it[Keys.pwScale] = session.msPerMinute
         it[Keys.pwEvents] = PostWakeTimeline.encode(session.events)
         it[Keys.pwLateAlerted] = session.lateAlerted

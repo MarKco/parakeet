@@ -33,11 +33,12 @@ class PlanRepository @Inject constructor(
 
     val routines: Flow<List<Routine>> = combine(dao.observeRoutines(), dao.observeRoutineTasks()) { list, links ->
         val byRoutine = links.groupBy({ it.routineId }, { it.taskId })
+        val innerOf = links.filter { it.alongside }.groupBy({ it.routineId }, { it.taskId })
         list.map { e ->
             Routine(
                 id = e.id, name = e.name, color = e.color, exitTime = e.exitMinute.toTime(),
                 taskIds = byRoutine[e.id].orEmpty().distinct(), days = e.daysMask.toDays(),
-                enabled = e.enabled, position = e.position,
+                enabled = e.enabled, position = e.position, alongside = innerOf[e.id].orEmpty().toSet(),
             )
         }
     }
@@ -63,7 +64,7 @@ class PlanRepository @Inject constructor(
             val old = dao.routineById(routine.id)
             dao.updateRoutine(routine.toEntity().copy(uid = old?.uid ?: newUid(), updatedAt = stamp)); routine.id
         }
-        dao.replaceRoutineTasks(id, routine.taskIds)
+        dao.replaceRoutineTasks(id, routine.taskIds, routine.alongside)
         if (routine.days.isNotEmpty()) setDays(id, routine.days, stamp)
         return id
     }
@@ -159,10 +160,9 @@ class PlanRepository @Inject constructor(
         return when (kind) {
             KIND_SKIP -> DayPlan.Skip(date)
             KIND_ROUTINE -> routineId?.let { DayPlan.UseRoutine(date, it) }
-            KIND_CUSTOM -> DayPlan.Custom(
-                date, routineId, (exitMinute ?: return null).toTime(),
-                taskIds.split(',').mapNotNull { it.trim().toLongOrNull() }.distinct(),
-            )
+            KIND_CUSTOM -> DayTaskIds.decode(taskIds).let { (ids, inner) ->
+                DayPlan.Custom(date, routineId, (exitMinute ?: return null).toTime(), ids, inner.intersect(ids.toSet()))
+            }
             else -> null
         }
     }
@@ -170,7 +170,7 @@ class PlanRepository @Inject constructor(
     private fun DayPlan.toEntity(): DayPlanEntity = when (this) {
         is DayPlan.Skip -> DayPlanEntity(date.toEpochDay(), KIND_SKIP, null, null, "")
         is DayPlan.UseRoutine -> DayPlanEntity(date.toEpochDay(), KIND_ROUTINE, routineId, null, "")
-        is DayPlan.Custom -> DayPlanEntity(date.toEpochDay(), KIND_CUSTOM, routineId, exitTime.minuteOfDay(), taskIds.joinToString(","))
+        is DayPlan.Custom -> DayPlanEntity(date.toEpochDay(), KIND_CUSTOM, routineId, exitTime.minuteOfDay(), DayTaskIds.encode(taskIds, alongside))
     }
 
     private companion object {

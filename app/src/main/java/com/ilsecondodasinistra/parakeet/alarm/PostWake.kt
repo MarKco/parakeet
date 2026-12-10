@@ -34,6 +34,7 @@ import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
 import com.ilsecondodasinistra.parakeet.domain.RoutineColors
 import com.ilsecondodasinistra.parakeet.domain.StepStatus
 import com.ilsecondodasinistra.parakeet.domain.Task
+import com.ilsecondodasinistra.parakeet.domain.TaskOrder
 import com.ilsecondodasinistra.parakeet.domain.TimelineState
 import com.ilsecondodasinistra.parakeet.ui.postwake.PostWakeActivity
 import dagger.hilt.android.AndroidEntryPoint
@@ -116,6 +117,7 @@ class PostWake @Inject constructor(
             PostWakeSession(
                 day, wake.toMillis(), exit.toMillis(), steps.map { it.id }, PostWakeTimeline.MINUTE_MILLIS, emptyList(),
                 startedAtMillis = System.currentTimeMillis(), // the plan starts at Stop: a snooze eats the cushion
+                alongside = schedule.alongside,
             ),
         )
         true
@@ -124,7 +126,8 @@ class PostWake @Inject constructor(
     /** A rehearsal: the next day's activities (or the checked ones) at 1 minute = 5 seconds, starting now. */
     suspend fun startDemo(): Boolean = mutex.withLock {
         val catalog = tasks.tasks.first()
-        val planned = alarmSync.next()?.taskIds.orEmpty()
+        val nextDay = alarmSync.next()
+        val planned = nextDay?.taskIds.orEmpty()
         val byId = catalog.associateBy { it.id }
         var steps = planned.mapNotNull(byId::get)
         if (steps.count { !it.buffer } < 2) steps = catalog.filter { it.checked }
@@ -133,8 +136,12 @@ class PostWake @Inject constructor(
         steps = steps.filter { !it.buffer }.take(DEMO_MAX_STEPS) + steps.filter { it.buffer }
         if (steps.count { !it.buffer } < 2) return false
         val now = System.currentTimeMillis()
-        val exit = now + steps.sumOf { it.minutes } * DEMO_MS_PER_MINUTE
-        start(PostWakeSession(LocalDate.now().toEpochDay(), now, exit, steps.map { it.id }, DEMO_MS_PER_MINUTE, emptyList()))
+        // Blocks only if the plan used was the day's own; the first activity cannot be alongside anything
+        val inner = if (planned.isNotEmpty() && steps.map { it.id }.all { it in planned }) nextDay?.alongside.orEmpty() else emptySet()
+        val ids = steps.map { it.id }
+        val alongside = TaskOrder.cleanAlongside(ids, inner, catalog)
+        val exit = now + TaskOrder.minutes(ids, alongside, catalog) * DEMO_MS_PER_MINUTE
+        start(PostWakeSession(LocalDate.now().toEpochDay(), now, exit, ids, DEMO_MS_PER_MINUTE, emptyList(), alongside = alongside))
         true
     }
 
@@ -467,6 +474,7 @@ class PostWake @Inject constructor(
                 session.events, nowMillis, session.msPerMinute,
                 bufferMillis = planned.filter { it.buffer }.sumOf { it.minutes } * session.msPerMinute,
                 startAtMillis = session.startedAtMillis,
+                alongside = session.alongside,
             )
         }
     }

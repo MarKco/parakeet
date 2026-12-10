@@ -470,4 +470,72 @@ class PostWakeTimelineTest {
         val events = listOf(PostWakeEvent(4, ALONGSIDE, 1000L), PostWakeEvent(5, LEAVE, 2000L))
         assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
     }
+
+    // Blocks: Colazione (2) is done alongside Doccia (1). Heads: Doccia 15 + Vestirsi 10 = 25 min, exit 07:45: 20 min of lead
+    private fun block(now: Long, vararg events: PostWakeEvent) =
+        PostWakeTimeline.compute(wake, exit, tasks, events.toList(), now, alongside = setOf(2L))
+
+    @Test fun anInnerActivityHasNoSlotAndWaitsForItsHead() {
+        val t = block(at(7, 5))
+        assertEquals(listOf(1L, 2L, 3L), t.steps.map { it.task.id })
+        assertEquals(listOf(StepStatus.CURRENT, StepStatus.UPCOMING, StepStatus.UPCOMING), t.steps.map { it.status })
+        assertEquals(1L, t.steps[1].innerOf)
+        assertEquals(at(7, 15), t.steps[2].startMillis) // Vestirsi right after Doccia, Colazione takes no time
+        assertEquals(20 * minute, t.marginMillis)
+        assertFalse(t.canDefer.not()) // Vestirsi is waiting: Doccia can be put off
+        assertFalse(t.allResolved)
+    }
+
+    @Test fun anInnerActivityCanBeTickedAndUntickedWhileItsHeadRuns() {
+        val ticked = block(at(7, 10), PostWakeEvent(2, ALONGSIDE, at(7, 5)))
+        assertEquals(StepStatus.DONE, ticked.steps[1].status)
+        assertTrue(ticked.steps[1].alongside)
+        assertTrue(ticked.canRevive(ticked.steps[1]))
+        val back = block(at(7, 10), PostWakeEvent(2, ALONGSIDE, at(7, 5)), PostWakeEvent(2, REVIVE, at(7, 6)))
+        assertEquals(StepStatus.UPCOMING, back.steps[1].status)
+        assertEquals(1L, back.steps[1].innerOf)
+    }
+
+    @Test fun whenTheHeadIsDoneTheUntickedInnerOnesAreDoneWithIt() {
+        val t = block(at(7, 20), PostWakeEvent(1, DONE, at(7, 12)))
+        assertEquals(listOf(StepStatus.DONE, StepStatus.DONE, StepStatus.CURRENT), t.steps.map { it.status })
+        assertTrue(t.steps[1].alongside)
+        assertEquals(at(7, 12), t.steps[2].startMillis)
+    }
+
+    @Test fun whenTheHeadIsSkippedTheInnerOnesBecomeActivitiesOfTheirOwn() {
+        val t = block(at(7, 20), PostWakeEvent(1, SKIP, at(7, 12)))
+        assertEquals(StepStatus.SKIPPED, t.steps[0].status)
+        assertEquals(StepStatus.CURRENT, t.steps[1].status) // Colazione, with its own 20 minutes
+        assertEquals(20 * minute, t.steps[1].plannedEndMillis - t.steps[1].startMillis)
+        assertEquals(null, t.steps[1].innerOf)
+        assertEquals(StepStatus.UPCOMING, t.steps[2].status)
+    }
+
+    @Test fun aTickedInnerOneStaysDoneWhenTheHeadIsSkipped() {
+        val t = block(at(7, 20), PostWakeEvent(2, ALONGSIDE, at(7, 5)), PostWakeEvent(1, SKIP, at(7, 12)))
+        assertEquals(StepStatus.DONE, t.steps[1].status)
+        assertEquals(StepStatus.CURRENT, t.steps[2].status)
+    }
+
+    @Test fun puttingOffTheHeadTakesTheBlockAlong() {
+        val t = block(at(7, 8), PostWakeEvent(1, DEFER, at(7, 6)))
+        // Vestirsi first, then Doccia with its Colazione: the rows trade places as blocks
+        assertEquals(listOf(3L, 1L, 2L), t.steps.map { it.task.id })
+        assertEquals(StepStatus.CURRENT, t.steps[0].status)
+        assertEquals(1L, t.steps[2].innerOf)
+    }
+
+    @Test fun leavingTakesTheBlockAsDoneToo() {
+        val t = block(at(7, 30), PostWakeEvent(1, LEAVE, at(7, 29)))
+        assertTrue(t.allResolved)
+        assertEquals(listOf(StepStatus.DONE, StepStatus.DONE, StepStatus.DONE), t.steps.map { it.status })
+    }
+
+    @Test fun aBlockOfOneOrTheFirstActivityAsInnerIsJustAHead() {
+        val t = PostWakeTimeline.compute(wake, exit, tasks, emptyList(), at(7, 5), alongside = setOf(1L))
+        assertEquals(StepStatus.CURRENT, t.steps[0].status)
+        assertEquals(null, t.steps[0].innerOf)
+        assertEquals(45 * minute, t.steps.sumOf { it.plannedEndMillis - it.startMillis })
+    }
 }

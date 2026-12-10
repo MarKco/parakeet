@@ -29,7 +29,11 @@ data class RoutineEntity(
 
 /** Which catalog activities a routine uses, and in which order ([position]). Rows of deleted tasks are harmless (ignored) and come back on undo. */
 @Entity(tableName = "routine_tasks", primaryKeys = ["routineId", "taskId"])
-data class RoutineTaskEntity(val routineId: Long, val taskId: Long, @ColumnInfo(defaultValue = "0") val position: Int = 0)
+data class RoutineTaskEntity(
+    val routineId: Long, val taskId: Long, @ColumnInfo(defaultValue = "0") val position: Int = 0,
+    /** Done alongside the activity above it (a block): it takes no time of its own. */
+    @ColumnInfo(defaultValue = "0") val alongside: Boolean = false,
+)
 
 /** One-time change for one date. [kind]: SKIP, ROUTINE, CUSTOM. [taskIds]: comma separated (CUSTOM only). */
 @Entity(tableName = "day_plans")
@@ -87,9 +91,9 @@ interface PlanDao {
     suspend fun insertRoutineTasks(rows: List<RoutineTaskEntity>)
 
     @Transaction
-    suspend fun replaceRoutineTasks(routineId: Long, taskIds: List<Long>) {
+    suspend fun replaceRoutineTasks(routineId: Long, taskIds: List<Long>, alongside: Set<Long> = emptySet()) {
         clearRoutineTasks(routineId)
-        insertRoutineTasks(taskIds.mapIndexed { i, id -> RoutineTaskEntity(routineId, id, i) })
+        insertRoutineTasks(taskIds.mapIndexed { i, id -> RoutineTaskEntity(routineId, id, i, id in alongside) })
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -155,4 +159,25 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
         db.execSQL("ALTER TABLE `routine_tasks` ADD COLUMN `position` INTEGER NOT NULL DEFAULT 0")
         db.execSQL("UPDATE `routine_tasks` SET `position` = COALESCE((SELECT t.`position` FROM `tasks` t WHERE t.`id` = `routine_tasks`.`taskId`), 0)")
     }
+}
+
+/** 5.14 → 5.15: an activity of a routine can be done alongside the one above it (blocks). */
+val MIGRATION_6_7 = object : Migration(6, 7) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `routine_tasks` ADD COLUMN `alongside` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/** The task ids of a one-time day plan as stored: `1,2+,3` (a `+` marks an activity done alongside the one above). */
+object DayTaskIds {
+    fun encode(ids: List<Long>, alongside: Set<Long>): String = ids.joinToString(",") { if (it in alongside) "$it+" else "$it" }
+
+    fun decode(raw: String): Pair<List<Long>, Set<Long>> {
+        val parts = raw.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        val ids = parts.mapNotNull { it.removeSuffix("+").toLongOrNull() }
+        val inner = parts.filter { it.endsWith("+") }.mapNotNull { it.removeSuffix("+").toLongOrNull() }.toSet()
+        return ids.distinct() to inner
+    }
+
+    fun ids(raw: String): List<Long> = decode(raw).first
 }
