@@ -526,4 +526,8 @@
     <string name="review_lost_more">%1$d min more than usual between alarm and Stop</string>
     <string name="review_worst">What weighed most: “%1$s” (+%2$d min)</string>
     <string name="review_streak">%1$d mornings on time in a row</string>
+    <plurals name="postwake_block_includes">
+        <item quantity="one">Includes %1$d done together</item>
+        <item quantity="other">Includes %1$d done together</item>
+    </plurals>
 </resources>

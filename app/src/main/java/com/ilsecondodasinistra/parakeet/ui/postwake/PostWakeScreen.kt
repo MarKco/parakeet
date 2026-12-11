@@ -78,6 +78,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -471,6 +472,14 @@ private fun StepRow(
                     Text(
                         detail, style = MaterialTheme.typography.bodySmall,
                         color = if (step.overrun) LateColor else ink.copy(alpha = 0.65f),
+                    )
+                }
+                // The head of a block lasts what the whole block takes: say so
+                val together = if (step.status == StepStatus.CURRENT || step.status == StepStatus.UPCOMING) state.steps.count { it.innerOf == step.task.id } else 0
+                if (together > 0) {
+                    Text(
+                        pluralStringResource(R.plurals.postwake_block_includes, together, together),
+                        style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.65f),
                     )
                 }
                 if (step.beyondExit) {

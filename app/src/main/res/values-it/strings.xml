@@ -512,4 +512,8 @@
     <string name="review_lost_more">%1$d min in più del solito tra sveglia e Stop</string>
     <string name="review_worst">Ha pesato di più: «%1$s» (+%2$d min)</string>
     <string name="review_streak">%1$d mattine in orario di fila</string>
+    <plurals name="postwake_block_includes">
+        <item quantity="one">Comprende %1$d attività insieme</item>
+        <item quantity="other">Comprende %1$d attività insieme</item>
+    </plurals>
 </resources>

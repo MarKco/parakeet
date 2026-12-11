@@ -378,6 +378,11 @@ fun RoutineEditorScreen(
         }
     }
     val total = TaskOrder.minutes(ordered, inner, state.tasks)
+    // A block lasts its head's time plus its inner ones': shown on the head with the sum spelled out
+    val blockTotals = TaskOrder.blockMinutes(ordered, inner, routineTasks)
+    val blockSums = TaskOrder.blocks(ordered, inner).filter { it.size > 1 }.associate { block ->
+        block.first() to block.joinToString(" + ") { id -> (routineTasks.firstOrNull { it.id == id }?.minutes ?: 0).toString() }
+    }
     val labels = remember(state.tasks, state.routines) { TaskLabels.of(state.tasks, state.routines) }
     // Other routines as they will be once saved; only those that are on can clash, and only with a routine that is on
     val others = state.routines.filter { it.id != routineId }.map { if (it.id in disabledOthers) it.copy(enabled = false) else it }
@@ -587,6 +592,8 @@ fun RoutineEditorScreen(
                                 dragging = isDragging,
                                 handle = if (task.buffer) null else Modifier.draggableHandle(),
                                 alongside = isInner,
+                                blockTotal = blockTotals[task.id],
+                                blockSum = blockSums[task.id],
                                 indent = if (isInner) 28.dp else if (inBlock) 12.dp else 0.dp,
                                 onMove = { delta ->
                                     val i = ordered.indexOf(task.id)
@@ -779,6 +786,8 @@ private fun Label(res: Int) {
 private fun RoutineTaskRow(
     task: Task, color: Color, dragging: Boolean, handle: Modifier?, onMove: (delta: Int) -> Unit, onEdit: () -> Unit, onRemove: () -> Unit,
     alongside: Boolean = false, indent: androidx.compose.ui.unit.Dp = 0.dp,
+    /** For the head of a block: what the whole block takes, and the sum that makes it ("25 + 5 + 10"). */
+    blockTotal: Int? = null, blockSum: String? = null,
 ) {
     val up = stringResource(R.string.reorder_move_up)
     val down = stringResource(R.string.reorder_move_down)
@@ -812,16 +821,18 @@ private fun RoutineTaskRow(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 8.dp).size(18.dp),
                 )
             }
-            Text(task.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (alongside) {
-                // No time of its own: it is done while the activity above it runs
-                Text(
-                    stringResource(R.string.routine_together), style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(end = 4.dp),
-                )
-            } else {
-                Text(formatDuration(task.minutes), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f)) {
+                Text(task.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (blockSum != null) {
+                    // The count is shown: the head takes the time of all the activities done together with it
+                    Text(blockSum, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
             }
+            // An inner row shows its own minutes (they add up in its head); the head shows the whole block
+            Text(
+                formatDuration(blockTotal ?: task.minutes), style = MaterialTheme.typography.labelLarge,
+                color = if (alongside) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             IconButton(onClick = onEdit) {
                 Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.cd_edit_task, task.name), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             }
