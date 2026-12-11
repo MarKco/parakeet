@@ -87,8 +87,31 @@ object TaskOrder {
         if (to > from) {
             at++
             while (at < rest.size && rest[at] in alongside) at++
+        } else {
+            // up: before the whole block of the row passed over, never in the middle of it (that would split it)
+            while (at > 0 && rest[at] in alongside) at--
         }
         return rest.subList(0, at) + moving + rest.subList(at, rest.size)
+    }
+
+    /**
+     * [moveBlock] together with what happens to the "together" flag: a head takes its block along and stays a head.
+     * An inner row stays inner only while it is still in its own block; dragged out of it, it becomes an activity of
+     * its own (it does not end up inside the next block just because it was dropped under it). Returns the new order
+     * and the new inner set (not cleaned: use [cleanAlongside]).
+     */
+    fun moveRow(order: List<Long>, alongside: Set<Long>, from: Int, to: Int): Pair<List<Long>, Set<Long>> {
+        if (from == to || from !in order.indices || to !in order.indices) return order to alongside
+        val id = order[from]
+        if (id !in alongside) return moveBlock(order, alongside, from, to) to alongside
+        fun headBefore(list: List<Long>, index: Int): Long? {
+            var k = index - 1
+            while (k >= 0 && list[k] in alongside) k--
+            return list.getOrNull(k)
+        }
+        val before = headBefore(order, from)
+        val moved = move(order, from, to)
+        return moved to if (headBefore(moved, moved.indexOf(id)) == before) alongside else alongside - id
     }
 
     /** Putting [id] under its predecessor in its block (or taking it out): [together] true makes it inner. */

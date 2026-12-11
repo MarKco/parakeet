@@ -372,9 +372,9 @@ fun RoutineEditorScreen(
         val buffers = state.tasks.filter { it.buffer }.map { it.id }.toSet()
         if (i >= 0 && j >= 0 && f !in buffers && t !in buffers) {
             // a head takes its block along, an inner row moves alone
-            val moved = TaskOrder.moveBlock(ordered, inner, i, j)
+            val (moved, flags) = TaskOrder.moveRow(ordered, inner, i, j)
             taskIds = moved
-            alongsideIds = TaskOrder.cleanAlongside(moved, inner, state.tasks).toList()
+            alongsideIds = TaskOrder.cleanAlongside(moved, flags, state.tasks).toList()
         }
     }
     val total = TaskOrder.minutes(ordered, inner, state.tasks)
@@ -601,9 +601,9 @@ fun RoutineEditorScreen(
                                             else if (delta > 0) ordered.indexOf(other.first()) else ordered.indexOf(other.first())
                                         }
                                         if (target >= 0) {
-                                            val moved = TaskOrder.moveBlock(ordered, inner, i, target)
+                                            val (moved, flags) = TaskOrder.moveRow(ordered, inner, i, target)
                                             taskIds = moved
-                                            alongsideIds = TaskOrder.cleanAlongside(moved, inner, state.tasks).toList()
+                                            alongsideIds = TaskOrder.cleanAlongside(moved, flags, state.tasks).toList()
                                         }
                                     }
                                 },

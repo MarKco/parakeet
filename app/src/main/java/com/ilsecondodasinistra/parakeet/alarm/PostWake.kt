@@ -132,12 +132,15 @@ class PostWake @Inject constructor(
         var steps = planned.mapNotNull(byId::get)
         if (steps.count { !it.buffer } < 2) steps = catalog.filter { it.checked }
         if (steps.count { !it.buffer } < 2) steps = catalog
-        // A handful of activities, and the cushion of the plan if there is one
-        steps = steps.filter { !it.buffer }.take(DEMO_MAX_STEPS) + steps.filter { it.buffer }
+        // Blocks only if the plan used was the day's own
+        val plan = steps.filter { !it.buffer }
+        val inner = if (planned.isNotEmpty() && plan.all { it.id in planned }) nextDay?.alongside.orEmpty() else emptySet()
+        // A handful of activities, and the cushion of the plan if there is one. The handful counts the blocks, not their
+        // inner activities (they take no time): a block is never cut in the middle
+        var heads = 0
+        steps = plan.filter { it.id in inner || ++heads <= DEMO_MAX_STEPS } + steps.filter { it.buffer }
         if (steps.count { !it.buffer } < 2) return false
         val now = System.currentTimeMillis()
-        // Blocks only if the plan used was the day's own; the first activity cannot be alongside anything
-        val inner = if (planned.isNotEmpty() && steps.map { it.id }.all { it in planned }) nextDay?.alongside.orEmpty() else emptySet()
         val ids = steps.map { it.id }
         val alongside = TaskOrder.cleanAlongside(ids, inner, catalog)
         val exit = now + TaskOrder.minutes(ids, alongside, catalog) * DEMO_MS_PER_MINUTE
