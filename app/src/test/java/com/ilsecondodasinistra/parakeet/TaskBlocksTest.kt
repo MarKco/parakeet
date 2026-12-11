@@ -19,8 +19,19 @@ class TaskBlocksTest {
         assertEquals(setOf(2L, 3L, 4L, 5L, 7L), TaskOrder.cleanAlongside(order, (2L..7L).toSet(), catalog))
     }
 
-    @Test fun onlyHeadsTakeTime() {
-        assertEquals(20, TaskOrder.minutes(listOf(1L, 2L, 3L), setOf(2L), catalog))
+    @Test fun groupingNeverChangesThePlan() {
+        val order = listOf(1L, 2L, 3L)
+        // 10 + 10 + 10, whether or not 2 is done together with 1: the wake-up time does not move
+        assertEquals(30, TaskOrder.minutes(order, emptySet(), catalog))
+        assertEquals(30, TaskOrder.minutes(order, setOf(2L), catalog))
+        assertEquals(30, TaskOrder.minutes(order, setOf(2L, 3L), catalog))
+    }
+
+    @Test fun aBlockTakesTheTimeOfAllItsActivities() {
+        val order = listOf(1L, 2L, 3L, 4L, 5L)
+        // 1 + 2,3 inner ; 4 ; 5 + nothing: only the heads that have inner ones are listed
+        assertEquals(mapOf(1L to 30), TaskOrder.blockMinutes(order, setOf(2L, 3L), catalog))
+        assertEquals(mapOf(1L to 20, 4L to 20), TaskOrder.blockMinutes(order, setOf(2L, 5L), catalog))
     }
 
     @Test fun blocksGroupAHeadWithItsInnerOnes() {

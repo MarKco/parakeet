@@ -252,7 +252,7 @@ class MainViewModel @Inject constructor(
             fun at(ms: Long) = java.time.Instant.ofEpochMilli(ms).atZone(zone).toLocalDateTime()
             DaySchedule(
                 date = LocalDate.ofEpochDay(l.epochDay), routine = routines.firstOrNull { it.name == l.routineName },
-                exitAt = l.exitAtMillis?.let(::at), wakeAt = at(l.wakeAtMillis), totalMinutes = l.tasks.sumOf { it.plannedMin },
+                exitAt = l.exitAtMillis?.let(::at), wakeAt = at(l.wakeAtMillis), totalMinutes = l.plannedMinutes,
                 oneTime = false, skipped = false,
             )
         }

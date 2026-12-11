@@ -22,6 +22,8 @@ data class LogTask(
     val timed: Boolean? = null,
     /** uid of the activity that was current when this one was ticked as done alongside (not for the ones inside a block). */
     val during: String? = null,
+    /** Inside a block (from 5.16): its minutes are already part of its head's [plannedMin], which is the whole block. */
+    val inner: Boolean = false,
 ) {
     companion object {
         const val DONE = "DONE"
@@ -51,6 +53,9 @@ data class MorningLog(
 
     /** Minutes between the scheduled wake-up and Stop (snoozes and sleeping on). */
     val lostMinutes: Int? get() = stopAtMillis?.let { ((it - wakeAtMillis).coerceAtLeast(0) / 60_000L).toInt() }
+
+    /** The minutes of the plan of that morning: what the activities not inside a block (and the blocks) took in all. */
+    val plannedMinutes: Int get() = tasks.filter { !it.inner }.sumOf { it.plannedMin }
 
     /** The plan closed before the exit by this much, or null when it did not. */
     val earlyMillis: Long? get() = if (outcome == LogOutcome.ON_TIME && exitAtMillis != null && finishedAtMillis != null)
@@ -94,6 +99,7 @@ object MorningLogBuilder {
                 },
                 timed = actual != null,
                 during = step.during?.takeIf { step.alongside && !step.atLeave && step.innerOf == null }?.let { uidOf(it.id) },
+                inner = step.innerOf != null,
             )
         }
         val finishedAt = if (resolved) state.leftAtMillis ?: state.segments.maxOfOrNull { it.endMillis } ?: state.startAtMillis else null

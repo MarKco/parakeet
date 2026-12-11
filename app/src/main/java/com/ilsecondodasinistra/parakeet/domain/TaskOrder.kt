@@ -62,10 +62,22 @@ object TaskOrder {
         return out
     }
 
-    /** Minutes of the plan: only the heads count, the inner ones are done alongside. */
-    fun minutes(order: List<Long>, alongside: Set<Long>, catalog: List<Task>): Int {
+    /**
+     * Minutes of the plan. A block lasts the time of its head plus the time of its inner activities, so putting
+     * activities together never changes the plan (and the wake-up time with it): the sum of everything.
+     */
+    fun minutes(order: List<Long>, @Suppress("UNUSED_PARAMETER") alongside: Set<Long>, catalog: List<Task>): Int {
         val byId = catalog.associateBy { it.id }
-        return order.filter { it !in alongside }.sumOf { byId[it]?.minutes ?: 0 }
+        return order.sumOf { byId[it]?.minutes ?: 0 }
+    }
+
+    /**
+     * The minutes of each block that has inner activities, by head: the head's own plus theirs. [Task.minutes] of the
+     * head stays its own time; this is what the block takes in all.
+     */
+    fun blockMinutes(order: List<Long>, alongside: Set<Long>, catalog: List<Task>): Map<Long, Int> {
+        val byId = catalog.associateBy { it.id }
+        return blocks(order, alongside).filter { it.size > 1 }.associate { b -> b.first() to b.sumOf { byId[it]?.minutes ?: 0 } }
     }
 
     /**

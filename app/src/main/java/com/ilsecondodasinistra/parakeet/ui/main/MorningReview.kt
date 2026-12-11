@@ -64,7 +64,7 @@ fun MorningReviewCard(log: MorningLog, all: List<MorningLog>, onOpenStats: () ->
             }
             if (log.exitAtMillis != null) {
                 Text(
-                    stringResource(R.string.review_exit_line, time(log.exitAtMillis), formatDuration(log.tasks.sumOf { it.plannedMin })),
+                    stringResource(R.string.review_exit_line, time(log.exitAtMillis), formatDuration(log.plannedMinutes)),
                     style = MaterialTheme.typography.bodySmall, color = muted,
                 )
             }

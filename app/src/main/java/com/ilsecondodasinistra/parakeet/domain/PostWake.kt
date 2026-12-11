@@ -176,7 +176,9 @@ object PostWakeTimeline {
                 if (t.id in alongside && head != null) { headOf[t.id] = head.id; innerOf.getOrPut(head.id) { mutableListOf() } += t } else head = t
             }
         }
-        val queue = ArrayDeque(tasks.mapIndexedNotNull { i, t -> if (t.id in headOf) null else Slot(i, t, t.minutes * msPerMinute, false) })
+        // A block lasts its head's time plus its inner ones': the head carries it all (its task shows the total)
+        val effective = tasks.map { t -> innerOf[t.id]?.sumOf { it.minutes }?.let { t.copy(minutes = t.minutes + it) } ?: t }
+        val queue = ArrayDeque(tasks.mapIndexedNotNull { i, t -> if (t.id in headOf) null else Slot(i, effective[i], effective[i].minutes * msPerMinute, false) })
         val finalized = HashSet<Long>() // inner activities whose head is resolved: they are normal rows from there on
         val consumed = HashSet<Int>() // an event ends exactly one slot, never the one it just opened
         // Events about a task that is not the current one: they apply once the slot they happened in is over
@@ -306,7 +308,7 @@ object PostWakeTimeline {
                         val back = last?.status == StepStatus.SKIPPED || (last?.status == StepStatus.DONE && last.alongside)
                         if (!back || queue.any { it.task.id == id } || id in headOf && id !in finalized) continue
                         val place = queue.indexOfFirst { it.colorIndex > index }
-                        queue.add(if (place < 0) queue.size else place, Slot(index, tasks[index], tasks[index].minutes * msPerMinute, false))
+                        queue.add(if (place < 0) queue.size else place, Slot(index, effective[index], effective[index].minutes * msPerMinute, false))
                     }
                     PostWakeAction.ALONGSIDE -> {
                         // Done meanwhile: out of the queue, a row with no time, placed where the slot it happened in starts

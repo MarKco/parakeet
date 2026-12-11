@@ -471,16 +471,19 @@ class PostWakeTimelineTest {
         assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
     }
 
-    // Blocks: Colazione (2) is done alongside Doccia (1). Heads: Doccia 15 + Vestirsi 10 = 25 min, exit 07:45: 20 min of lead
+    // Blocks: Colazione (2) is done alongside Doccia (1), so the block takes 15 + 20 = 35 min, then Vestirsi 10 = 45 min;
+    // exit 08:05: 20 min of lead
+    private val blockExit = at(8, 5)
     private fun block(now: Long, vararg events: PostWakeEvent) =
-        PostWakeTimeline.compute(wake, exit, tasks, events.toList(), now, alongside = setOf(2L))
+        PostWakeTimeline.compute(wake, blockExit, tasks, events.toList(), now, alongside = setOf(2L))
 
     @Test fun anInnerActivityHasNoSlotAndWaitsForItsHead() {
         val t = block(at(7, 5))
         assertEquals(listOf(1L, 2L, 3L), t.steps.map { it.task.id })
         assertEquals(listOf(StepStatus.CURRENT, StepStatus.UPCOMING, StepStatus.UPCOMING), t.steps.map { it.status })
         assertEquals(1L, t.steps[1].innerOf)
-        assertEquals(at(7, 15), t.steps[2].startMillis) // Vestirsi right after Doccia, Colazione takes no time
+        assertEquals(at(7, 35), t.steps[2].startMillis) // Vestirsi right after the block: Doccia 15 + Colazione 20
+        assertEquals(35, t.steps[0].task.minutes) // the head shows what the whole block takes
         assertEquals(20 * minute, t.marginMillis)
         assertFalse(t.canDefer.not()) // Vestirsi is waiting: Doccia can be put off
         assertFalse(t.allResolved)
