@@ -24,10 +24,12 @@ data class TaskEntity(
     @ColumnInfo(defaultValue = "''") val uid: String = "",
     /** Last edit (ms). 0 = never touched since it was seeded: it does not travel (see docs/sync.md). */
     @ColumnInfo(defaultValue = "0") val updatedAt: Long = 0,
+    /** The head of a group of activities of a routine (see [Task.group]). */
+    @ColumnInfo(defaultValue = "0") val group: Boolean = false,
 )
 
-fun TaskEntity.toDomain() = Task(id, name, minutes, checked, position, buffer)
-fun Task.toEntity(uid: String = newUid(), updatedAt: Long = 0) = TaskEntity(id, name, minutes, checked, position, buffer, uid, updatedAt)
+fun TaskEntity.toDomain() = Task(id, name, minutes, checked, position, buffer, group)
+fun Task.toEntity(uid: String = newUid(), updatedAt: Long = 0) = TaskEntity(id, name, minutes, checked, position, buffer, uid, updatedAt, group)
 
 /** Just the identity of a catalog activity. */
 data class TaskUid(val id: Long, val uid: String)
@@ -70,7 +72,7 @@ interface TaskDao {
 
 @Database(
     entities = [TaskEntity::class, RoutineEntity::class, RoutineTaskEntity::class, DayPlanEntity::class, TombstoneEntity::class, MorningLogEntity::class],
-    version = 7,
+    version = 8,
     exportSchema = false,
 )
 abstract class AppDatabase : RoomDatabase() {

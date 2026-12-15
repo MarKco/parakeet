@@ -36,18 +36,20 @@ object TaskOrder {
     // Only the head takes time in the plan; the inner ones are ticked on the way.
 
     /** Most activities that can be done inside one block (besides its head). */
-    const val MAX_INNER = 4
+    const val MAX_INNER = 8
 
     /**
-     * [alongside] cleaned for [order]: only ids that are in the order, never the cushion, never the first activity
-     * (nothing above it to be alongside), and at most [MAX_INNER] per block (the first ones win).
+     * [alongside] cleaned for [order]: only ids that are in the order, never the cushion, never the head of a group,
+     * never the first activity (nothing above it to be alongside), and at most [MAX_INNER] per block (the first ones win).
      */
     fun cleanAlongside(order: List<Long>, alongside: Set<Long>, catalog: List<Task>): Set<Long> {
         val buffers = catalog.filter { it.buffer }.map { it.id }.toSet()
+        val groups = catalog.filter { it.group }.map { it.id }.toSet()
         val result = LinkedHashSet<Long>()
         var inBlock = 0
         order.forEachIndexed { i, id ->
             if (id in buffers) return@forEachIndexed
+            if (id in groups) { inBlock = 0; return@forEachIndexed }
             if (i > 0 && id in alongside && order[i - 1] !in buffers && inBlock < MAX_INNER) {
                 result += id; inBlock++
             } else inBlock = 0
@@ -139,5 +141,70 @@ object TaskOrder {
         val next = order.getOrNull(i + 1)
         val promote = id !in alongside && next != null && next in alongside
         return (order - id) to (alongside - id - (if (promote) setOf(next!!) else emptySet()))
+    }
+
+    // ---- groups (the head is an activity of its own, [Task.group]) ---------------------------------------
+
+    /**
+     * Turns every block of [order] that has inner activities into a group: a new head (made by [newHead] from the old
+     * head's id) goes in front, and the old head becomes the first inner one, keeping its own minutes. Used once, to
+     * convert what was made before groups had heads of their own.
+     */
+    fun groupBlocks(order: List<Long>, alongside: Set<Long>, newHead: (Long) -> Long): Pair<List<Long>, Set<Long>> {
+        val out = ArrayList<Long>()
+        val inner = LinkedHashSet(alongside)
+        for (block in blocks(order, alongside)) {
+            if (block.size > 1) { out += newHead(block.first()); inner += block.first() }
+            out += block
+        }
+        return out to inner
+    }
+
+    /**
+     * Puts the activity [id] under the group it follows, or the two activities [above] and [id] into a new group headed
+     * by [header]: what the connector between two rows does. [above] must be a free activity (not in a group) when a
+     * group is created.
+     */
+    fun grouped(order: List<Long>, alongside: Set<Long>, above: Long, id: Long, header: Long): Pair<List<Long>, Set<Long>> {
+        val i = order.indexOf(above)
+        if (i < 0 || order.indexOf(id) != i + 1) return order to alongside
+        return order.toMutableList().also { it.add(i, header) } to (alongside + above + id)
+    }
+
+    /** The head of [id]'s block: the last row at or above [id] that is not inner. */
+    fun headOf(order: List<Long>, alongside: Set<Long>, id: Long): Long? {
+        var k = order.indexOf(id)
+        if (k < 0) return null
+        while (k > 0 && order[k] in alongside) k--
+        return order[k]
+    }
+
+    /**
+     * Takes the group headed by [header] apart: the head goes, its activities become free rows (what the X on a head
+     * does). Returns the new order and inner set.
+     */
+    fun dissolved(order: List<Long>, alongside: Set<Long>, header: Long): Pair<List<Long>, Set<Long>> {
+        val block = blocks(order, alongside).firstOrNull { it.first() == header } ?: return order to alongside
+        return (order - header) to (alongside - block.drop(1).toSet())
+    }
+
+    /**
+     * Groups that no longer make sense: a head with fewer than two activities is dissolved (the one left becomes a
+     * free row). Returns the new order and inner set and the heads that went (the caller deletes those tasks).
+     */
+    fun settleGroups(order: List<Long>, alongside: Set<Long>, catalog: List<Task>): Triple<List<Long>, Set<Long>, Set<Long>> {
+        val groups = catalog.filter { it.group }.map { it.id }.toSet()
+        var ids = order
+        var inner = alongside
+        val gone = LinkedHashSet<Long>()
+        for (block in blocks(order, alongside)) {
+            val head = block.first()
+            if (head in groups && block.size - 1 < 2) {
+                val (o, a) = dissolved(ids, inner, head)
+                ids = o; inner = a; gone += head
+            }
+        }
+        // A head that is not in this order at all is not touched here
+        return Triple(ids, inner, gone)
     }
 }
