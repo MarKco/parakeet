@@ -38,7 +38,7 @@ class InternalAlarmScheduler @Inject constructor(
             snooze -> SNOOZE_REQUEST_CODE
             else -> REQUEST_CODE
         }
-        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, showApp), ringIntent(snooze, test, requestCode))
+        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, showApp), ringIntent(snooze, test, requestCode, atMillis))
         return true
     }
 
@@ -47,16 +47,18 @@ class InternalAlarmScheduler @Inject constructor(
         return true
     }
 
-    private fun ringIntent(snooze: Boolean, test: Boolean, requestCode: Int): PendingIntent = PendingIntent.getBroadcast(
+    /** [atMillis] is the moment the alarm was armed for: the receiver uses it to tell a late delivery from a real ring. */
+    private fun ringIntent(snooze: Boolean, test: Boolean, requestCode: Int, atMillis: Long = 0L): PendingIntent = PendingIntent.getBroadcast(
         context,
         requestCode,
-        Intent(context, AlarmReceiver::class.java).putExtra(EXTRA_SNOOZE, snooze).putExtra(EXTRA_TEST, test),
+        Intent(context, AlarmReceiver::class.java).putExtra(EXTRA_SNOOZE, snooze).putExtra(EXTRA_TEST, test).putExtra(EXTRA_AT, atMillis),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
     companion object {
         const val EXTRA_SNOOZE = "snooze"
         const val EXTRA_TEST = "test"
+        const val EXTRA_AT = "at"
         private const val REQUEST_CODE = 2
         private const val TEST_REQUEST_CODE = 3
         private const val SNOOZE_REQUEST_CODE = 4
