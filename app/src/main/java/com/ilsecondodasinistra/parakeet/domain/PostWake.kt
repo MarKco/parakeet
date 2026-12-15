@@ -10,9 +10,11 @@ package com.ilsecondodasinistra.parakeet.domain
  * as done alongside). ALONGSIDE = a waiting task was done meanwhile, alongside the current one (the user does several
  * things at once): it is done, not timed, and its time goes to the margin; the current one stays current. LEAVE = the
  * user leaves now: the current task ends there (done) and every task still open is taken as done, not timed, except
- * the ones the user said were not done ([PostWakeEvent.notDone]): those are skipped.
+ * the ones the user said were not done ([PostWakeEvent.notDone]): those are skipped. OMIT = an activity inside a
+ * block, still waiting, is skipped for today (the block keeps its time). DETACH = such an activity is put off: it
+ * leaves its block and becomes an activity of its own, right after it, with its own minutes.
  */
-enum class PostWakeAction { DONE, DEFER, SKIP, START, REVIVE, ALONGSIDE, LEAVE }
+enum class PostWakeAction { DONE, DEFER, SKIP, START, REVIVE, ALONGSIDE, LEAVE, OMIT, DETACH }
 
 /**
  * [targetId] is only for [PostWakeAction.START]: the activity that takes over from [taskId]. [notDone] is only for
@@ -155,7 +157,7 @@ object PostWakeTimeline {
     const val DEFER_MIN_MINUTES = 5
 
     /** Events about a task other than the current one. */
-    private val LOOSE = setOf(PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE)
+    private val LOOSE = setOf(PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE, PostWakeAction.OMIT, PostWakeAction.DETACH)
 
     private data class Slot(val colorIndex: Int, val task: Task, val budgetMillis: Long, val postponed: Boolean)
 
@@ -177,10 +179,14 @@ object PostWakeTimeline {
         // Blocks: an activity done alongside the one above it has no slot, it rides with its head (the nearest one above)
         val headOf = HashMap<Long, Long>() // inner id -> head id
         val innerOf = HashMap<Long, MutableList<Task>>() // head id -> its inner activities, in order
+        // An activity put off ("later") left its block: it is an activity of its own from the start
+        val detached = events.filter { it.action == PostWakeAction.DETACH && it.atMillis <= nowMillis }.map { it.taskId }.toSet()
         run {
             var head: Task? = null
             for (t in tasks) {
-                if (t.id in alongside && head != null) { headOf[t.id] = head.id; innerOf.getOrPut(head.id) { mutableListOf() } += t } else head = t
+                if (t.id in alongside && head != null) {
+                    if (t.id !in detached) { headOf[t.id] = head.id; innerOf.getOrPut(head.id) { mutableListOf() } += t }
+                } else head = t
             }
         }
         // A block lasts its head's time plus its inner ones': the head carries it all (its task shows the total)
@@ -192,7 +198,8 @@ object PostWakeTimeline {
         val loose = events.indices.filter { events[it].action in LOOSE && events[it].atMillis <= nowMillis }
         val looseDone = HashSet<Int>()
         var leftAt: Long? = null
-        var listOrder = tasks.map { it.id } // the order of the rows: only "later" changes it
+        // the order of the rows: only "later" changes it; a block's activities follow their head (one put off, out of its block, goes after it)
+        var listOrder = tasks.filter { it.id !in headOf }.flatMap { listOf(it.id) + innerOf[it.id].orEmpty().map { i -> i.id } }
         var cursor = planStart
         var currentFound = false
 
@@ -200,6 +207,11 @@ object PostWakeTimeline {
         fun tickOf(id: Long, upTo: Long): Long? = events
             .filter { it.taskId == id && it.action in LOOSE && it.atMillis <= upTo }
             .maxWithOrNull(compareBy { it.atMillis })?.takeIf { it.action == PostWakeAction.ALONGSIDE }?.atMillis
+
+        /** True when the last thing said about [id] up to [upTo] is that it was skipped for today (it is inside a block). */
+        fun omitted(id: Long, upTo: Long): Boolean = events
+            .filter { it.taskId == id && it.action in LOOSE && it.atMillis <= upTo }
+            .maxWithOrNull(compareBy { it.atMillis })?.action == PostWakeAction.OMIT
 
         /**
          * The head [headId] is resolved at [at] ([action]: DONE, SKIP or LEAVE): its inner activities that were ticked stay
@@ -211,8 +223,8 @@ object PostWakeTimeline {
                 for (r in loose) if (events[r].taskId == inner.id && events[r].atMillis <= at) looseDone += r
                 val index = tasks.indexOfFirst { it.id == inner.id }
                 val ticked = tickOf(inner.id, at)
-                if (ticked == null && inner.id in notDone) {
-                    // Said not done when leaving: skipped with its head, no time on the ring
+                if (ticked == null && (inner.id in notDone || omitted(inner.id, at))) {
+                    // Skipped by itself, or said not done when leaving: skipped with its head, no time on the ring
                     segments += StepState(inner, StepStatus.SKIPPED, cursor, cursor, cursor, index, false, innerOf = headId)
                 } else if (ticked != null || action != PostWakeAction.SKIP) {
                     segments += StepState(
@@ -248,7 +260,7 @@ object PostWakeTimeline {
                         PostWakeAction.LEAVE -> if (task.id in event.notDone) StepStatus.SKIPPED else StepStatus.DONE
                         PostWakeAction.SKIP -> StepStatus.SKIPPED
                         PostWakeAction.DEFER, PostWakeAction.START -> StepStatus.DEFERRED
-                        PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE -> error("never ends a slot")
+                        PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE, PostWakeAction.OMIT, PostWakeAction.DETACH -> error("never ends a slot")
                     }
                     if (event.action == PostWakeAction.DEFER || event.action == PostWakeAction.START) {
                         val remaining = (plannedEnd - event.atMillis).coerceAtLeast(0)
@@ -346,6 +358,7 @@ object PostWakeTimeline {
                 val index = tasks.indexOfFirst { it.id == inner.id }
                 val ticked = tickOf(inner.id, nowMillis)
                 segments += if (ticked != null) StepState(inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true, innerOf = headId)
+                else if (omitted(inner.id, nowMillis)) StepState(inner, StepStatus.SKIPPED, cursor, cursor, cursor, index, false, innerOf = headId)
                 else StepState(inner, StepStatus.UPCOMING, cursor, cursor, cursor, index, false, innerOf = headId)
             }
         }
@@ -401,6 +414,8 @@ object PostWakeTimeline {
                 PostWakeAction.REVIVE -> 'R'
                 PostWakeAction.ALONGSIDE -> 'A'
                 PostWakeAction.LEAVE -> 'E'
+                PostWakeAction.OMIT -> 'O'
+                PostWakeAction.DETACH -> 'X'
             }
             "${it.taskId}:$code:${it.atMillis}" + when {
                 it.action == PostWakeAction.LEAVE && it.notDone.isNotEmpty() -> ":" + it.notDone.sorted().joinToString(",")
@@ -422,6 +437,8 @@ object PostWakeTimeline {
             "R" -> PostWakeAction.REVIVE
             "A" -> PostWakeAction.ALONGSIDE
             "E" -> PostWakeAction.LEAVE
+            "O" -> PostWakeAction.OMIT
+            "X" -> PostWakeAction.DETACH
             else -> return@mapNotNull null
         }
         if (action == PostWakeAction.LEAVE) {

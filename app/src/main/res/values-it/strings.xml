@@ -343,6 +343,8 @@
     <string name="postwake_alongside_revive">Fatta insieme \u00b7 tocca per annullare</string>
     <string name="postwake_at_leave">Data per fatta all\'uscita</string>
     <string name="cd_postwake_alongside">%1$s: fatta nel frattempo</string>
+    <string name="cd_postwake_inner_choices">mostra le scelte</string>
+    <string name="postwake_inner_later_hint">Dopo: diventa un\'attività a parte, subito dopo, con i suoi minuti. Salta: non oggi.</string>
     <string name="postwake_skipped_revive">Saltata \u00b7 tocca per rimetterla</string>
     <string name="cd_torch_on">Accendi la torcia</string>
     <string name="cd_torch_off">Spegni la torcia</string>

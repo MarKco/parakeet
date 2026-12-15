@@ -150,6 +150,14 @@ class PostWakeViewModel @Inject constructor(
         record(PostWakeEvent(taskId, PostWakeAction.ALONGSIDE, now)) { postWake.alongside(taskId, now) }
     }
 
+    /** An activity inside a block is skipped for today (OMIT) or put off, out of its block (DETACH): see [PostWake.inner]. */
+    fun inner(taskId: Long, action: PostWakeAction) {
+        val timeline = state.value.timeline ?: return
+        if (timeline.currentIndex < 0 || timeline.steps.none { it.task.id == taskId && it.status == StepStatus.UPCOMING && it.innerOf != null }) return
+        val now = System.currentTimeMillis()
+        record(PostWakeEvent(taskId, action, now)) { postWake.inner(taskId, action, now) }
+    }
+
     /** "I left": see [PostWake.leave]. [leftAtMillis] null = now; [notDone] are the activities the user did not manage. */
     fun leave(leftAtMillis: Long? = null, notDone: Set<Long> = emptySet()) {
         val timeline = state.value.timeline ?: return

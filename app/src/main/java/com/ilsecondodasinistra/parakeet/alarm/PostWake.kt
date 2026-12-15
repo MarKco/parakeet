@@ -219,6 +219,20 @@ class PostWake @Inject constructor(
     }
 
     /**
+     * [taskId], an activity inside a block that is still waiting, is skipped for today ([PostWakeAction.OMIT]) or put off
+     * ([PostWakeAction.DETACH]: it leaves its block and becomes an activity of its own). [atMillis] and the result as in [act].
+     */
+    suspend fun inner(taskId: Long, action: PostWakeAction, atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+        if (action != PostWakeAction.OMIT && action != PostWakeAction.DETACH) return@withLock false
+        val session = settings.current().postWakeSession ?: return@withLock false
+        val state = timeline(session, tasks.tasks.first(), atMillis)
+        if (state.currentIndex < 0 || state.steps.none { it.task.id == taskId && it.status == StepStatus.UPCOMING && it.innerOf != null }) return@withLock false
+        settings.appendPostWakeEvent(PostWakeEvent(taskId, action, atMillis))
+        refreshLocked()
+        true
+    }
+
+    /**
      * "I left": the current activity ends here and every open one is taken as done, except the [notDone] ones (skipped);
      * the morning closes with the real time of leaving, [leftAtMillis] (now when null; never before the current
      * activity began, nor in the future), late if it is past the exit. Ignored unless [TimelineState.canLeave].

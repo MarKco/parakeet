@@ -11,6 +11,8 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
@@ -57,6 +59,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,7 +125,7 @@ private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatSt
 fun PostWakeScreen(
     state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, closing: MorningSummary? = null,
     canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit = {},
-    onAlongside: (Long) -> Unit = {}, onLeave: (leftAtMillis: Long?, notDone: Set<Long>) -> Unit = { _, _ -> }, openLeavePick: Boolean = false, onClose: () -> Unit,
+    onAlongside: (Long) -> Unit = {}, onInner: (Long, PostWakeAction) -> Unit = { _, _ -> }, onLeave: (leftAtMillis: Long?, notDone: Set<Long>) -> Unit = { _, _ -> }, openLeavePick: Boolean = false, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
     // "I left, let me choose what I did": opened by the button, or by a tap on the "time to leave" notification
@@ -172,6 +175,21 @@ fun PostWakeScreen(
         }
     }
 
+    // The rows slide to their new places only while the order is changing
+    val heads = state.steps.filter { it.innerOf == null }
+    val order = heads.map { it.task.id }
+    val shownOrder = remember { arrayOf(order) }
+    var sliding by remember { mutableStateOf(false) }
+    val slideRows = sliding || order != shownOrder[0]
+    LaunchedEffect(order) {
+        if (order != shownOrder[0]) {
+            sliding = true
+            shownOrder[0] = order
+            delay(SLIDE_MILLIS + 150L)
+            sliding = false
+        }
+    }
+
     // Light app theme, not over the lock screen: ring and digits straight on the page, in the theme's dark green
     val lightHeader = !onLockScreen && !isSystemInDarkTheme()
     Surface(
@@ -211,10 +229,12 @@ fun PostWakeScreen(
                             ) { Text(stringResource(R.string.postwake_on_time_button)) }
                         }
                     }
-                    items(state.steps, key = { it.task.id }) { step ->
-                        StepRow(
-                            step, state, onAct, onStart, onRevive, onAlongside,
-                            Modifier.animateItem(placementSpec = tween(SLIDE_MILLIS, easing = FastOutSlowInEasing)),
+                    // One card per activity; a block's activities sit inside the card of their head
+                    items(heads, key = { it.task.id }) { head ->
+                        BlockCard(
+                            head, state.steps.filter { it.innerOf == head.task.id }, state, onAct, onStart, onRevive, onAlongside, onInner,
+                            // Rows slide only when the order changes ("later"): when a card grows or shrinks, the ones below just follow it
+                            Modifier.animateItem(placementSpec = if (slideRows) tween(SLIDE_MILLIS, easing = FastOutSlowInEasing) else null),
                         )
                     }
                     // Leaving with things still open: they were done, just not ticked; the real time of leaving is kept
@@ -430,43 +450,61 @@ private fun WaveSample(color: Color) {
     }
 }
 
+/**
+ * The card of an activity: its row and, for the head of a block, the rows of the activities inside, all on one
+ * background that takes the colour of the head while it is the current one.
+ */
+@Composable
+private fun BlockCard(
+    head: StepState, inners: List<StepState>, state: TimelineState, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit,
+    onRevive: (Long) -> Unit, onAlongside: (Long) -> Unit, onInner: (Long, PostWakeAction) -> Unit, modifier: Modifier = Modifier,
+) {
+    val ink = MaterialTheme.colorScheme.onBackground
+    // The state changes are eased too: a row taking the highlight or losing it
+    val fill by animateColorAsState(
+        if (head.status == StepStatus.CURRENT) stepColor(head.colorIndex).copy(alpha = 0.14f) else ink.copy(alpha = 0.04f),
+        tween(SLIDE_MILLIS / 2), label = "rowFill",
+    )
+    Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(fill)) {
+        StepRow(head, state, onAct, onStart, onRevive, onAlongside, onInner)
+        for (inner in inners) key(inner.task.id) { StepRow(inner, state, onAct, onStart, onRevive, onAlongside, onInner) }
+        // The last row of a block breathes like the head does at the top
+        if (inners.isNotEmpty()) Spacer(Modifier.height(6.dp))
+    }
+}
+
 @Composable
 private fun StepRow(
     step: StepState, state: TimelineState, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit,
-    onAlongside: (Long) -> Unit, modifier: Modifier = Modifier,
+    onAlongside: (Long) -> Unit, onInner: (Long, PostWakeAction) -> Unit, modifier: Modifier = Modifier,
 ) {
     val color = stepColor(step.colorIndex)
     val ink = MaterialTheme.colorScheme.onBackground
     val current = step.status == StepStatus.CURRENT
     val faded = step.status == StepStatus.SKIPPED
-    val shape = MaterialTheme.shapes.large
-    // The state changes are eased too: a row fading out, taking the highlight, or showing its buttons
-    val fill by animateColorAsState(
-        if (current) color.copy(alpha = 0.14f) else ink.copy(alpha = 0.04f),
-        tween(SLIDE_MILLIS / 2), label = "rowFill",
-    )
     val contentAlpha by animateFloatAsState(if (faded) 0.38f else 1f, tween(SLIDE_MILLIS), label = "rowAlpha")
     val blurRadius by animateDpAsState(if (faded) 1.6.dp else 0.dp, tween(SLIDE_MILLIS), label = "rowBlur")
     val beyondDescription = stringResource(R.string.cd_postwake_beyond)
     val tickable = step.status == StepStatus.UPCOMING && state.currentIndex >= 0
-    // An activity of a block has no time of its own and cannot be started: only ticked
+    // An activity of a block has no time of its own and cannot be started: only ticked, put off or skipped
     val startable = tickable && step.innerOf == null
     val headName = step.innerOf?.let { id -> state.steps.firstOrNull { it.task.id == id }?.task?.name }
     val startLabel = stringResource(R.string.cd_postwake_start)
     // A skipped one, or one ticked as done alongside, can be brought back (by mistake) until the exit
     val revivable = state.canRevive(step)
     val reviveLabel = stringResource(R.string.cd_postwake_revive)
+    // The activities of a block open their own two buttons on a tap
+    var innerOpen by rememberSaveable(step.task.id) { mutableStateOf(false) }
+    val innerChoices = tickable && step.innerOf != null
+    val choicesLabel = stringResource(R.string.cd_postwake_inner_choices)
     Column(
         modifier
             .fillMaxWidth()
-            .padding(start = if (step.innerOf != null) 20.dp else 0.dp)
-            .clip(shape)
-            .background(fill)
             // Tapping a waiting activity starts it now: the current one is paused
             .then(if (startable) Modifier.clickable(onClickLabel = startLabel) { onStart(step.task.id) } else Modifier)
             .then(if (revivable) Modifier.clickable(onClickLabel = reviveLabel) { onRevive(step.task.id) } else Modifier)
-            .animateContentSize(tween(SLIDE_MILLIS / 2))
-            .padding(horizontal = 14.dp, vertical = 12.dp),
+            .then(if (innerChoices) Modifier.clickable(onClickLabel = choicesLabel) { innerOpen = !innerOpen } else Modifier)
+            .padding(start = if (step.innerOf != null) 26.dp else 14.dp, end = 14.dp, top = if (step.innerOf != null) 8.dp else 12.dp, bottom = if (step.innerOf != null) 8.dp else 12.dp),
     ) {
         // Only the content fades and blurs, so the buttons of the current row stay crisp
         Row(
@@ -543,9 +581,13 @@ private fun StepRow(
                 }
             }
         }
-        if (current) {
-            Spacer(Modifier.height(12.dp))
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // The buttons come and go with the row taking or losing the highlight, fading and growing instead of popping
+        AnimatedVisibility(
+            visible = current,
+            enter = fadeIn(tween(SLIDE_MILLIS / 2)) + expandVertically(tween(SLIDE_MILLIS / 2)),
+            exit = fadeOut(tween(SLIDE_MILLIS / 3)) + shrinkVertically(tween(SLIDE_MILLIS / 2)),
+        ) {
+            Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
                     onClick = { onAct(step.task.id, PostWakeAction.DONE) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
@@ -565,6 +607,28 @@ private fun StepRow(
                         border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
                     ) { Text(stringResource(R.string.postwake_skip), color = ink, maxLines = 1) }
                 }
+            }
+        }
+        // An activity inside a block: put it off (it becomes an activity of its own, right after) or skip it
+        AnimatedVisibility(
+            visible = innerChoices && innerOpen,
+            enter = fadeIn(tween(SLIDE_MILLIS / 2)) + expandVertically(tween(SLIDE_MILLIS / 2)),
+            exit = fadeOut(tween(SLIDE_MILLIS / 3)) + shrinkVertically(tween(SLIDE_MILLIS / 2)),
+        ) {
+            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { innerOpen = false; onInner(step.task.id, PostWakeAction.DETACH) },
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
+                    ) { Text(stringResource(R.string.postwake_later), color = ink, maxLines = 1) }
+                    OutlinedButton(
+                        onClick = { innerOpen = false; onInner(step.task.id, PostWakeAction.OMIT) },
+                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                        border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
+                    ) { Text(stringResource(R.string.postwake_skip), color = ink, maxLines = 1) }
+                }
+                Text(stringResource(R.string.postwake_inner_later_hint), style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.65f))
             }
         }
     }

@@ -3,7 +3,9 @@ package com.ilsecondodasinistra.parakeet
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.ALONGSIDE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DEFER
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DONE
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DETACH
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.LEAVE
+import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.OMIT
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.SKIP
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.REVIVE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.START
@@ -379,7 +381,7 @@ class PostWakeTimelineTest {
         val events = listOf(PostWakeEvent(1, DONE, 1000L), PostWakeEvent(7, DEFER, 2000L), PostWakeEvent(9, SKIP, 3000L))
         assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
         assertTrue(PostWakeTimeline.decode(null).isEmpty())
-        assertTrue(PostWakeTimeline.decode("garbage;1:X:5;a:D:1").isEmpty())
+        assertTrue(PostWakeTimeline.decode("garbage;1:Z:5;a:D:1").isEmpty())
     }
 
     @Test fun aSkippedTaskComesBackAtItsPlaceWithItsWholeDuration() {
@@ -570,5 +572,43 @@ class PostWakeTimelineTest {
         assertEquals(StepStatus.SKIPPED, colazione.status)
         assertEquals(1L, colazione.innerOf)
         assertEquals(StepStatus.DONE, t.steps.first { it.task.id == 3L }.status)
+    }
+
+    @Test fun anInnerActivitySkippedStaysInItsBlockAndCanComeBack() {
+        val skipped = block(at(7, 10), PostWakeEvent(2, OMIT, at(7, 5)))
+        assertEquals(StepStatus.SKIPPED, skipped.steps[1].status)
+        assertEquals(1L, skipped.steps[1].innerOf)
+        assertEquals(StepStatus.CURRENT, skipped.steps[0].status)
+        assertTrue(skipped.canRevive(skipped.steps[1]))
+        val back = block(at(7, 10), PostWakeEvent(2, OMIT, at(7, 5)), PostWakeEvent(2, REVIVE, at(7, 6)))
+        assertEquals(StepStatus.UPCOMING, back.steps[1].status)
+        // the head resolved: the skipped one stays skipped, it is not done with it
+        val closed = block(at(7, 40), PostWakeEvent(2, OMIT, at(7, 5)), PostWakeEvent(1, DONE, at(7, 20)))
+        assertEquals(StepStatus.SKIPPED, closed.steps[1].status)
+    }
+
+    @Test fun anInnerActivityPutOffBecomesAnActivityOfItsOwnRightAfterItsBlock() {
+        val t = block(at(7, 10), PostWakeEvent(2, DETACH, at(7, 5)))
+        assertEquals(listOf(1L, 2L, 3L), t.steps.map { it.task.id })
+        assertEquals(15, t.steps[0].task.minutes) // the block is shorter by what left it
+        assertNull(t.steps[1].innerOf)
+        assertEquals(at(7, 15), t.steps[1].startMillis) // right after Doccia
+        assertEquals(at(7, 35), t.steps[2].startMillis) // the plan lasts the same
+        assertEquals(StepStatus.UPCOMING, t.steps[1].status)
+    }
+
+    @Test fun anActivityPutOffInTheMiddleOfABlockLeavesTheRestWithTheHead() {
+        val four = tasks + Task(4, "Caffe", 5, true)
+        val t = PostWakeTimeline.compute(wake, at(8, 30), four, listOf(PostWakeEvent(2, DETACH, at(7, 5))), at(7, 10), alongside = setOf(2L, 3L))
+        // Doccia keeps Vestirsi; Colazione is on its own, after the block
+        assertEquals(listOf(1L, 3L, 2L, 4L), t.steps.map { it.task.id })
+        assertEquals(1L, t.steps[1].innerOf)
+        assertNull(t.steps[2].innerOf)
+        assertEquals(25, t.steps[0].task.minutes) // Doccia 15 + Vestirsi 10
+    }
+
+    @Test fun skipAndPutOffSurviveEncoding() {
+        val events = listOf(PostWakeEvent(2, OMIT, 1000L), PostWakeEvent(3, DETACH, 2000L))
+        assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
     }
 }

@@ -77,7 +77,7 @@ class PostWakeActivity : ComponentActivity() {
                     }
                 }
                 if (timeline != null) {
-                    PostWakeScreen(timeline, onLockScreen = onLockScreen.value, showSummary = ui.summary, closing = ui.closing, canRectify = ui.canConfirm, onConfirmOnTime = viewModel::confirmOnTime, onAct = viewModel::act, onStart = viewModel::start, onRevive = viewModel::revive, onAlongside = viewModel::alongside, onLeave = viewModel::leave, openLeavePick = intent.getBooleanExtra(PostWake.EXTRA_PICK_LEAVE, false), onClose = ::finish)
+                    PostWakeScreen(timeline, onLockScreen = onLockScreen.value, showSummary = ui.summary, closing = ui.closing, canRectify = ui.canConfirm, onConfirmOnTime = viewModel::confirmOnTime, onAct = viewModel::act, onStart = viewModel::start, onRevive = viewModel::revive, onAlongside = viewModel::alongside, onInner = viewModel::inner, onLeave = viewModel::leave, openLeavePick = intent.getBooleanExtra(PostWake.EXTRA_PICK_LEAVE, false), onClose = ::finish)
                 }
             }
         }

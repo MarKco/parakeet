@@ -357,6 +357,8 @@
     <string name="postwake_alongside_revive">Done alongside \u00b7 tap to undo</string>
     <string name="postwake_at_leave">Taken as done when you left</string>
     <string name="cd_postwake_alongside">%1$s: done meanwhile</string>
+    <string name="cd_postwake_inner_choices">show choices</string>
+    <string name="postwake_inner_later_hint">Later: it becomes an activity of its own, right after, with its own minutes. Skip: not today.</string>
     <string name="postwake_skipped_revive">Skipped \u00b7 tap to bring it back</string>
     <string name="cd_torch_on">Turn the flashlight on</string>
     <string name="cd_torch_off">Turn the flashlight off</string>
