@@ -465,9 +465,17 @@ private fun BlockCard(
         if (head.status == StepStatus.CURRENT) stepColor(head.colorIndex).copy(alpha = 0.14f) else ink.copy(alpha = 0.04f),
         tween(SLIDE_MILLIS / 2), label = "rowFill",
     )
+    // Only one activity of the block shows its choices at a time
+    var openChoices by rememberSaveable(head.task.id) { mutableStateOf<Long?>(null) }
     Column(modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(fill)) {
         StepRow(head, state, onAct, onStart, onRevive, onAlongside, onInner)
-        for (inner in inners) key(inner.task.id) { StepRow(inner, state, onAct, onStart, onRevive, onAlongside, onInner) }
+        for (inner in inners) key(inner.task.id) {
+            StepRow(
+                inner, state, onAct, onStart, onRevive, onAlongside, onInner,
+                choicesOpen = openChoices == inner.task.id,
+                onToggleChoices = { openChoices = if (openChoices == inner.task.id) null else inner.task.id },
+            )
+        }
         // The last row of a block breathes like the head does at the top
         if (inners.isNotEmpty()) Spacer(Modifier.height(6.dp))
     }
@@ -477,6 +485,7 @@ private fun BlockCard(
 private fun StepRow(
     step: StepState, state: TimelineState, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit,
     onAlongside: (Long) -> Unit, onInner: (Long, PostWakeAction) -> Unit, modifier: Modifier = Modifier,
+    choicesOpen: Boolean = false, onToggleChoices: () -> Unit = {},
 ) {
     val color = stepColor(step.colorIndex)
     val ink = MaterialTheme.colorScheme.onBackground
@@ -494,7 +503,6 @@ private fun StepRow(
     val revivable = state.canRevive(step)
     val reviveLabel = stringResource(R.string.cd_postwake_revive)
     // The activities of a block open their own two buttons on a tap
-    var innerOpen by rememberSaveable(step.task.id) { mutableStateOf(false) }
     val innerChoices = tickable && step.innerOf != null
     val choicesLabel = stringResource(R.string.cd_postwake_inner_choices)
     Column(
@@ -503,7 +511,7 @@ private fun StepRow(
             // Tapping a waiting activity starts it now: the current one is paused
             .then(if (startable) Modifier.clickable(onClickLabel = startLabel) { onStart(step.task.id) } else Modifier)
             .then(if (revivable) Modifier.clickable(onClickLabel = reviveLabel) { onRevive(step.task.id) } else Modifier)
-            .then(if (innerChoices) Modifier.clickable(onClickLabel = choicesLabel) { innerOpen = !innerOpen } else Modifier)
+            .then(if (innerChoices) Modifier.clickable(onClickLabel = choicesLabel, onClick = onToggleChoices) else Modifier)
             .padding(start = if (step.innerOf != null) 26.dp else 14.dp, end = 14.dp, top = if (step.innerOf != null) 8.dp else 12.dp, bottom = if (step.innerOf != null) 8.dp else 12.dp),
     ) {
         // Only the content fades and blurs, so the buttons of the current row stay crisp
@@ -611,19 +619,19 @@ private fun StepRow(
         }
         // An activity inside a block: put it off (it becomes an activity of its own, right after) or skip it
         AnimatedVisibility(
-            visible = innerChoices && innerOpen,
+            visible = innerChoices && choicesOpen,
             enter = fadeIn(tween(SLIDE_MILLIS / 2)) + expandVertically(tween(SLIDE_MILLIS / 2)),
             exit = fadeOut(tween(SLIDE_MILLIS / 3)) + shrinkVertically(tween(SLIDE_MILLIS / 2)),
         ) {
             Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
-                        onClick = { innerOpen = false; onInner(step.task.id, PostWakeAction.DETACH) },
+                        onClick = { onToggleChoices(); onInner(step.task.id, PostWakeAction.DETACH) },
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                         border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
                     ) { Text(stringResource(R.string.postwake_later), color = ink, maxLines = 1) }
                     OutlinedButton(
-                        onClick = { innerOpen = false; onInner(step.task.id, PostWakeAction.OMIT) },
+                        onClick = { onToggleChoices(); onInner(step.task.id, PostWakeAction.OMIT) },
                         modifier = Modifier.weight(1f).heightIn(min = 44.dp),
                         border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
                     ) { Text(stringResource(R.string.postwake_skip), color = ink, maxLines = 1) }
