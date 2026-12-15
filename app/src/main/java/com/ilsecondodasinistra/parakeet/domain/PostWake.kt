@@ -9,12 +9,19 @@ package com.ilsecondodasinistra.parakeet.domain
  * is not tied to the slot that was current: it is about [PostWakeEvent.taskId], a task that was skipped (or ticked
  * as done alongside). ALONGSIDE = a waiting task was done meanwhile, alongside the current one (the user does several
  * things at once): it is done, not timed, and its time goes to the margin; the current one stays current. LEAVE = the
- * user leaves now: the current task ends there (done) and every task still open is taken as done, not timed.
+ * user leaves now: the current task ends there (done) and every task still open is taken as done, not timed, except
+ * the ones the user said were not done ([PostWakeEvent.notDone]): those are skipped.
  */
 enum class PostWakeAction { DONE, DEFER, SKIP, START, REVIVE, ALONGSIDE, LEAVE }
 
-/** [targetId] is only for [PostWakeAction.START]: the activity that takes over from [taskId]. */
-data class PostWakeEvent(val taskId: Long, val action: PostWakeAction, val atMillis: Long, val targetId: Long? = null)
+/**
+ * [targetId] is only for [PostWakeAction.START]: the activity that takes over from [taskId]. [notDone] is only for
+ * [PostWakeAction.LEAVE]: the activities that were not done by the time of leaving (the current one included).
+ */
+data class PostWakeEvent(
+    val taskId: Long, val action: PostWakeAction, val atMillis: Long, val targetId: Long? = null,
+    val notDone: Set<Long> = emptySet(),
+)
 
 enum class StepStatus {
     /** Ticked by the user. */
@@ -198,13 +205,16 @@ object PostWakeTimeline {
          * The head [headId] is resolved at [at] ([action]: DONE, SKIP or LEAVE): its inner activities that were ticked stay
          * done alongside; the others are done with it (DONE, LEAVE) or become activities of their own in the queue (SKIP).
          */
-        fun finalizeInner(headId: Long, at: Long, action: PostWakeAction) {
+        fun finalizeInner(headId: Long, at: Long, action: PostWakeAction, notDone: Set<Long> = emptySet()) {
             for (inner in innerOf[headId].orEmpty()) {
                 if (!finalized.add(inner.id)) continue
                 for (r in loose) if (events[r].taskId == inner.id && events[r].atMillis <= at) looseDone += r
                 val index = tasks.indexOfFirst { it.id == inner.id }
                 val ticked = tickOf(inner.id, at)
-                if (ticked != null || action != PostWakeAction.SKIP) {
+                if (ticked == null && inner.id in notDone) {
+                    // Said not done when leaving: skipped with its head, no time on the ring
+                    segments += StepState(inner, StepStatus.SKIPPED, cursor, cursor, cursor, index, false, innerOf = headId)
+                } else if (ticked != null || action != PostWakeAction.SKIP) {
                     segments += StepState(
                         inner, StepStatus.DONE, cursor, cursor, cursor, index, false, alongside = true,
                         atLeave = ticked == null && action == PostWakeAction.LEAVE, innerOf = headId,
@@ -234,7 +244,8 @@ object PostWakeTimeline {
             val state = when {
                 event != null -> {
                     val status = when (event.action) {
-                        PostWakeAction.DONE, PostWakeAction.LEAVE -> StepStatus.DONE
+                        PostWakeAction.DONE -> StepStatus.DONE
+                        PostWakeAction.LEAVE -> if (task.id in event.notDone) StepStatus.SKIPPED else StepStatus.DONE
                         PostWakeAction.SKIP -> StepStatus.SKIPPED
                         PostWakeAction.DEFER, PostWakeAction.START -> StepStatus.DEFERRED
                         PostWakeAction.REVIVE, PostWakeAction.ALONGSIDE -> error("never ends a slot")
@@ -282,15 +293,16 @@ object PostWakeTimeline {
             segments += flagged
             cursor = flagged.endMillis
             if (event != null && (event.action == PostWakeAction.DONE || event.action == PostWakeAction.SKIP || event.action == PostWakeAction.LEAVE)) {
-                finalizeInner(task.id, event.atMillis, event.action)
+                finalizeInner(task.id, event.atMillis, event.action, event.notDone)
             }
             if (event?.action == PostWakeAction.LEAVE) {
                 // Leaving: whatever is still open was done (the user just did not tick it), at no time on the ring
                 leftAt = event.atMillis
                 while (queue.isNotEmpty()) {
                     val rest = queue.removeFirst()
-                    segments += StepState(rest.task, StepStatus.DONE, cursor, cursor, cursor, rest.colorIndex, rest.postponed, atLeave = true)
-                    finalizeInner(rest.task.id, event.atMillis, PostWakeAction.LEAVE)
+                    segments += if (rest.task.id in event.notDone) StepState(rest.task, StepStatus.SKIPPED, cursor, cursor, cursor, rest.colorIndex, rest.postponed)
+                    else StepState(rest.task, StepStatus.DONE, cursor, cursor, cursor, rest.colorIndex, rest.postponed, atLeave = true)
+                    finalizeInner(rest.task.id, event.atMillis, PostWakeAction.LEAVE, event.notDone)
                 }
                 continue
             }
@@ -377,7 +389,7 @@ object PostWakeTimeline {
 
     /**
      * `taskId:D|L|S|T|R|A|E:millis[:targetId]` joined by `;`, for the DataStore (D = done, L = later, S = skip, T = started
-     * another, R = revived, A = done alongside, E = left).
+     * another, R = revived, A = done alongside, E = left, with the ids not done as the optional last field).
      */
     fun encode(events: List<PostWakeEvent>): String =
         events.joinToString(";") {
@@ -390,7 +402,11 @@ object PostWakeTimeline {
                 PostWakeAction.ALONGSIDE -> 'A'
                 PostWakeAction.LEAVE -> 'E'
             }
-            "${it.taskId}:$code:${it.atMillis}" + (it.targetId?.let { t -> ":$t" } ?: "")
+            "${it.taskId}:$code:${it.atMillis}" + when {
+                it.action == PostWakeAction.LEAVE && it.notDone.isNotEmpty() -> ":" + it.notDone.sorted().joinToString(",")
+                it.targetId != null -> ":${it.targetId}"
+                else -> ""
+            }
         }
 
     fun decode(raw: String?): List<PostWakeEvent> = raw.orEmpty().split(';').mapNotNull { part ->
@@ -407,6 +423,11 @@ object PostWakeTimeline {
             "A" -> PostWakeAction.ALONGSIDE
             "E" -> PostWakeAction.LEAVE
             else -> return@mapNotNull null
+        }
+        if (action == PostWakeAction.LEAVE) {
+            // The fourth field, if any, is the list of the activities not done when leaving
+            val notDone = f.getOrNull(3)?.split(',')?.map { it.toLongOrNull() ?: return@mapNotNull null }?.toSet().orEmpty()
+            return@mapNotNull PostWakeEvent(id, action, at, notDone = notDone)
         }
         val target = f.getOrNull(3)?.let { it.toLongOrNull() ?: return@mapNotNull null }
         if (action == PostWakeAction.START && target == null) return@mapNotNull null

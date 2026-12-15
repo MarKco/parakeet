@@ -32,6 +32,7 @@ import com.ilsecondodasinistra.parakeet.domain.PostWakeAction
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
 import com.ilsecondodasinistra.parakeet.domain.RoutineColors
+import com.ilsecondodasinistra.parakeet.domain.StepState
 import com.ilsecondodasinistra.parakeet.domain.StepStatus
 import com.ilsecondodasinistra.parakeet.domain.Task
 import com.ilsecondodasinistra.parakeet.domain.TaskOrder
@@ -218,15 +219,18 @@ class PostWake @Inject constructor(
     }
 
     /**
-     * "I'm leaving now": the current activity ends here and every open one is taken as done; the morning closes with
-     * the real time of leaving (late, if it is past the exit). Ignored unless [TimelineState.canLeave].
+     * "I left": the current activity ends here and every open one is taken as done, except the [notDone] ones (skipped);
+     * the morning closes with the real time of leaving, [leftAtMillis] (now when null; never before the current
+     * activity began, nor in the future), late if it is past the exit. Ignored unless [TimelineState.canLeave].
      */
-    suspend fun leave(atMillis: Long = System.currentTimeMillis()): Boolean = mutex.withLock {
+    suspend fun leave(leftAtMillis: Long? = null, notDone: Set<Long> = emptySet()): Boolean = mutex.withLock {
         val session = settings.current().postWakeSession ?: return@withLock false
-        val state = timeline(session, tasks.tasks.first(), atMillis)
+        val now = System.currentTimeMillis()
+        val state = timeline(session, tasks.tasks.first(), now)
         val current = state.current?.takeIf { state.canLeave } ?: return@withLock false
-        settings.appendPostWakeEvent(PostWakeEvent(current.task.id, PostWakeAction.LEAVE, atMillis))
+        settings.appendPostWakeEvent(leaveEvent(state, current, leftAtMillis, notDone, now))
         refreshLocked()
+        NotificationManagerCompat.from(context).cancel(ExitAlarmReceiver.NOTIFICATION_ID) // the "time to leave" one is answered
         true
     }
 
@@ -447,6 +451,16 @@ class PostWake @Inject constructor(
     private fun java.time.LocalDateTime.toMillis(): Long = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
 
     companion object {
+        /** The event of leaving: the same rules for the screen (which shows it at once) and for what is saved. */
+        fun leaveEvent(state: TimelineState, current: StepState, leftAtMillis: Long?, notDone: Set<Long>, nowMillis: Long): PostWakeEvent {
+            val at = (leftAtMillis ?: nowMillis).coerceIn(minOf(current.startMillis, nowMillis), nowMillis)
+            val open = state.steps.filter { it.status == StepStatus.CURRENT || it.status == StepStatus.UPCOMING }.map { it.task.id }.toSet()
+            return PostWakeEvent(current.task.id, PostWakeAction.LEAVE, at, notDone = notDone.intersect(open))
+        }
+
+        const val EXTRA_PICK_LEAVE = "pick_leave"
+        const val RC_PICK_LEAVE = 27
+        const val RC_LEAVE_EXIT = 28
         const val ACTION_TICK = "com.ilsecondodasinistra.parakeet.POSTWAKE_TICK"
         const val ACTION_DONE = "com.ilsecondodasinistra.parakeet.POSTWAKE_DONE"
         const val ACTION_LATER = "com.ilsecondodasinistra.parakeet.POSTWAKE_LATER"
@@ -512,7 +526,10 @@ class PostWakeReceiver : BroadcastReceiver() {
                     PostWake.ACTION_DONE -> postWake.act(taskId, PostWakeAction.DONE)
                     PostWake.ACTION_LATER -> postWake.act(taskId, PostWakeAction.DEFER)
                     PostWake.ACTION_SKIP -> postWake.act(taskId, PostWakeAction.SKIP)
-                    PostWake.ACTION_LEAVE -> postWake.leave()
+                    PostWake.ACTION_LEAVE -> {
+                        postWake.leave()
+                        NotificationManagerCompat.from(context).cancel(ExitAlarmReceiver.NOTIFICATION_ID)
+                    }
                     PostWake.ACTION_ON_TIME -> {
                         postWake.confirmOnTime()
                         NotificationManagerCompat.from(context).cancel(ExitAlarmReceiver.NOTIFICATION_ID)

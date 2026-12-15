@@ -18,6 +18,7 @@ import com.ilsecondodasinistra.parakeet.data.AlarmMode
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
 import com.ilsecondodasinistra.parakeet.data.TaskRepository
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
+import com.ilsecondodasinistra.parakeet.ui.postwake.PostWakeActivity
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
@@ -137,11 +138,7 @@ class ExitAlarmReceiver : BroadcastReceiver() {
                 val current = settings.current()
                 if (current.notifyOnExit && Notifications.canPost(context)) {
                     val text = current.exitText.ifBlank { context.getString(R.string.notification_exit_text) }
-                    val open = PendingIntent.getActivity(
-                        context, 0, Intent(context, MainActivity::class.java),
-                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-                    )
-                    // Leaving with activities still open: one tap says they were all done in time
+                    // Leaving with activities still open: one tap says "I left, all done"; a tap on the body lets the user pick
                     val openAtExit = current.postWake.enabled && current.postWakeSession?.let { session ->
                         session.msPerMinute == PostWakeTimeline.MINUTE_MILLIS &&
                             !PostWake.timeline(session, tasks.tasks.first(), System.currentTimeMillis()).allResolved
@@ -154,14 +151,23 @@ class ExitAlarmReceiver : BroadcastReceiver() {
                         .setCategory(NotificationCompat.CATEGORY_REMINDER)
                         .setPriority(NotificationCompat.PRIORITY_HIGH)
                         .setAutoCancel(true)
-                        .setContentIntent(open)
                     if (openAtExit) {
-                        val onTime = PendingIntent.getBroadcast(
-                            context, PostWake.RC_ON_TIME,
-                            Intent(context, PostWakeReceiver::class.java).setAction(PostWake.ACTION_ON_TIME),
+                        builder.setContentIntent(PendingIntent.getActivity(
+                            context, PostWake.RC_PICK_LEAVE,
+                            Intent(context, PostWakeActivity::class.java).putExtra(PostWake.EXTRA_PICK_LEAVE, true),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ))
+                        val left = PendingIntent.getBroadcast(
+                            context, PostWake.RC_LEAVE_EXIT,
+                            Intent(context, PostWakeReceiver::class.java).setAction(PostWake.ACTION_LEAVE),
                             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
                         )
-                        builder.addAction(0, context.getString(R.string.postwake_on_time_action), onTime)
+                        builder.addAction(0, context.getString(R.string.postwake_left_action), left)
+                    } else {
+                        builder.setContentIntent(PendingIntent.getActivity(
+                            context, 0, Intent(context, MainActivity::class.java),
+                            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                        ))
                     }
                     @Suppress("MissingPermission") // checked by Notifications.canPost
                     NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, builder.build())

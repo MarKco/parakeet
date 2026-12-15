@@ -17,6 +17,7 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.ilsecondodasinistra.parakeet.alarm.PostWake
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
 import com.ilsecondodasinistra.parakeet.ui.theme.ParakeetTheme
 import dagger.hilt.android.AndroidEntryPoint
@@ -76,7 +77,7 @@ class PostWakeActivity : ComponentActivity() {
                     }
                 }
                 if (timeline != null) {
-                    PostWakeScreen(timeline, onLockScreen = onLockScreen.value, showSummary = ui.summary, closing = ui.closing, canRectify = ui.canConfirm, onConfirmOnTime = viewModel::confirmOnTime, onAct = viewModel::act, onStart = viewModel::start, onRevive = viewModel::revive, onAlongside = viewModel::alongside, onLeave = viewModel::leave, onClose = ::finish)
+                    PostWakeScreen(timeline, onLockScreen = onLockScreen.value, showSummary = ui.summary, closing = ui.closing, canRectify = ui.canConfirm, onConfirmOnTime = viewModel::confirmOnTime, onAct = viewModel::act, onStart = viewModel::start, onRevive = viewModel::revive, onAlongside = viewModel::alongside, onLeave = viewModel::leave, openLeavePick = intent.getBooleanExtra(PostWake.EXTRA_PICK_LEAVE, false), onClose = ::finish)
                 }
             }
         }

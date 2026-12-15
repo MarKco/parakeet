@@ -541,4 +541,34 @@ class PostWakeTimelineTest {
         assertEquals(null, t.steps[0].innerOf)
         assertEquals(45 * minute, t.steps.sumOf { it.plannedEndMillis - it.startMillis })
     }
+
+    // Leaving and saying what was not done: Doccia (1) current at 07:10, Colazione (2) and Vestirsi (3) waiting
+    @Test fun leavingWithSomeActivitiesNotDoneSkipsThose() {
+        val t = compute(at(7, 50), PostWakeEvent(1, LEAVE, at(7, 50), notDone = setOf(1L, 3L)))
+        assertEquals(listOf(StepStatus.SKIPPED, StepStatus.DONE, StepStatus.SKIPPED), t.steps.map { it.status })
+        assertTrue(t.steps[1].atLeave) // the one not mentioned was done, at no time
+        assertFalse(t.steps[2].atLeave)
+        assertEquals(at(7, 50), t.leftAtMillis)
+        assertTrue(t.allResolved)
+    }
+
+    @Test fun leavingWithNothingMentionedTakesEverythingAsDone() {
+        val t = compute(at(7, 20), PostWakeEvent(1, LEAVE, at(7, 20)))
+        assertEquals(listOf(StepStatus.DONE, StepStatus.DONE, StepStatus.DONE), t.steps.map { it.status })
+    }
+
+    @Test fun theLeaveEventKeepsItsNotDoneListInTheEncoding() {
+        val events = listOf(PostWakeEvent(2, DONE, 1000L), PostWakeEvent(3, LEAVE, 2000L, notDone = setOf(5L, 3L)), PostWakeEvent(4, LEAVE, 3000L))
+        val back = PostWakeTimeline.decode(PostWakeTimeline.encode(events))
+        assertEquals(events, back)
+        assertEquals("2:D:1000;3:E:2000:3,5;4:E:3000", PostWakeTimeline.encode(events))
+    }
+
+    @Test fun anInnerActivityNotDoneWhenLeavingIsSkippedWithItsBlock() {
+        val t = PostWakeTimeline.compute(wake, at(8, 5), tasks, listOf(PostWakeEvent(1, LEAVE, at(7, 20), notDone = setOf(2L))), at(7, 30), alongside = setOf(2L))
+        val colazione = t.steps.first { it.task.id == 2L }
+        assertEquals(StepStatus.SKIPPED, colazione.status)
+        assertEquals(1L, colazione.innerOf)
+        assertEquals(StepStatus.DONE, t.steps.first { it.task.id == 3L }.status)
+    }
 }

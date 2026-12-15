@@ -516,4 +516,15 @@
         <item quantity="one">Comprende %1$d attività insieme</item>
         <item quantity="other">Comprende %1$d attività insieme</item>
     </plurals>
+    <string name="postwake_left_action">Sono uscito, fatto tutto</string>
+    <string name="postwake_exit_due_title">È ora di uscire</string>
+    <string name="postwake_left_all">Sono uscito, ho fatto tutto</string>
+    <string name="postwake_left_pick">Sono uscito, scelgo cosa ho fatto</string>
+    <string name="leave_sheet_title">Cosa sei riuscito a fare?</string>
+    <string name="leave_sheet_when">Sono uscito</string>
+    <string name="leave_sheet_now">Adesso</string>
+    <string name="leave_sheet_ago">%1$d min fa</string>
+    <string name="leave_sheet_at_exit">All\'ora di uscita · %1$s</string>
+    <string name="leave_sheet_done">Fatto</string>
+    <string name="leave_sheet_confirm">Sono uscito</string>
 </resources>

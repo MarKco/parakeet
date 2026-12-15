@@ -150,12 +150,12 @@ class PostWakeViewModel @Inject constructor(
         record(PostWakeEvent(taskId, PostWakeAction.ALONGSIDE, now)) { postWake.alongside(taskId, now) }
     }
 
-    /** "I'm leaving now". */
-    fun leave() {
+    /** "I left": see [PostWake.leave]. [leftAtMillis] null = now; [notDone] are the activities the user did not manage. */
+    fun leave(leftAtMillis: Long? = null, notDone: Set<Long> = emptySet()) {
         val timeline = state.value.timeline ?: return
         val current = timeline.current?.takeIf { timeline.canLeave } ?: return
         val now = System.currentTimeMillis()
-        record(PostWakeEvent(current.task.id, PostWakeAction.LEAVE, now)) { postWake.leave(now) }
+        record(PostWake.leaveEvent(timeline, current, leftAtMillis, notDone, now)) { postWake.leave(leftAtMillis, notDone) }
     }
 
     /** Shows [event] now and saves it; if the saving turns it down (the situation changed meanwhile) the screen goes back. */

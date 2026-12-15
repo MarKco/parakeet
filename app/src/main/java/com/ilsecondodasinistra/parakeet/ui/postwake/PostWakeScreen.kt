@@ -122,9 +122,11 @@ private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatSt
 fun PostWakeScreen(
     state: TimelineState, onLockScreen: Boolean, showSummary: Boolean = false, closing: MorningSummary? = null,
     canRectify: Boolean = false, onConfirmOnTime: () -> Unit = {}, onAct: (Long, PostWakeAction) -> Unit, onStart: (Long) -> Unit, onRevive: (Long) -> Unit = {},
-    onAlongside: (Long) -> Unit = {}, onLeave: () -> Unit = {}, onClose: () -> Unit,
+    onAlongside: (Long) -> Unit = {}, onLeave: (leftAtMillis: Long?, notDone: Set<Long>) -> Unit = { _, _ -> }, openLeavePick: Boolean = false, onClose: () -> Unit,
 ) {
     val context = LocalContext.current
+    // "I left, let me choose what I did": opened by the button, or by a tap on the "time to leave" notification
+    var showLeavePick by rememberSaveable { mutableStateOf(openLeavePick) }
     // No confetti for people who turned animations off
     val animationsOn = remember { Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) > 0f }
     val celebrate = state.allResolved && !state.exitDue && state.marginMillis > 0
@@ -193,8 +195,14 @@ fun PostWakeScreen(
                             item(key = "summary") { SummaryCard(s) }
                         }
                     }
-                    // The exit passed with activities open: it may well be that they were done in time
-                    if (state.exitDue && !state.allResolved && canRectify) {
+                    // The exit passed with activities open: "I left" with everything done, or let me choose what was done
+                    if (state.exitDue && state.canLeave && !state.allResolved) {
+                        item(key = "exit_due") {
+                            ExitDueCard(onAll = { onLeave(null, emptySet()) }, onPick = { showLeavePick = true })
+                        }
+                    }
+                    // The exit passed with activities open, too long ago to say "I left" now: it may be they were done in time
+                    if (state.exitDue && !state.allResolved && !state.canLeave && canRectify) {
                         item(key = "rectify") {
                             Button(
                                 onClick = onConfirmOnTime,
@@ -210,9 +218,9 @@ fun PostWakeScreen(
                         )
                     }
                     // Leaving with things still open: they were done, just not ticked; the real time of leaving is kept
-                    if (state.canLeave) {
+                    if (state.canLeave && !state.exitDue) {
                         item(key = "leave") {
-                            FilledTonalButton(onClick = onLeave, modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 52.dp)) {
+                            FilledTonalButton(onClick = { onLeave(null, emptySet()) }, modifier = Modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 52.dp)) {
                                 Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.postwake_leave))
@@ -227,6 +235,30 @@ fun PostWakeScreen(
                 }
             }
             ConfettiBurst(burst, ringCenter)
+        }
+    }
+    if (showLeavePick && state.canLeave) {
+        LeaveSheet(state, onConfirm = onLeave, onDismiss = { showLeavePick = false })
+    }
+}
+
+/** The exit time has passed with things still open: two ways to say "I left", the quick one and the one that asks what was done. */
+@Composable
+private fun ExitDueCard(onAll: () -> Unit, onPick: () -> Unit) {
+    Surface(shape = RoundedCornerShape(20.dp), color = LateColor.copy(alpha = 0.14f), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.postwake_exit_due_title), style = MaterialTheme.typography.titleMedium)
+            Button(
+                onClick = onAll, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = ParakeetLime, contentColor = Color(0xFF1E290A)),
+            ) {
+                Icon(Icons.AutoMirrored.Filled.DirectionsWalk, contentDescription = null, modifier = Modifier.size(20.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.postwake_left_all))
+            }
+            OutlinedButton(onClick = onPick, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) {
+                Text(stringResource(R.string.postwake_left_pick))
+            }
         }
     }
 }

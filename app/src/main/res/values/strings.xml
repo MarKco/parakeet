@@ -530,4 +530,15 @@
         <item quantity="one">Includes %1$d done together</item>
         <item quantity="other">Includes %1$d done together</item>
     </plurals>
+    <string name="postwake_left_action">I left, all done</string>
+    <string name="postwake_exit_due_title">Time to leave</string>
+    <string name="postwake_left_all">I left, I did everything</string>
+    <string name="postwake_left_pick">I left, let me choose what I did</string>
+    <string name="leave_sheet_title">What did you manage to do?</string>
+    <string name="leave_sheet_when">I left</string>
+    <string name="leave_sheet_now">Now</string>
+    <string name="leave_sheet_ago">%1$d min ago</string>
+    <string name="leave_sheet_at_exit">At the exit · %1$s</string>
+    <string name="leave_sheet_done">Done</string>
+    <string name="leave_sheet_confirm">I left</string>
 </resources>
