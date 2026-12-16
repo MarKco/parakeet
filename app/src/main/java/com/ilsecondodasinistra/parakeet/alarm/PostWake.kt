@@ -170,6 +170,7 @@ class PostWake @Inject constructor(
         val state = timeline(session, tasks.tasks.first(), atMillis)
         if (state.current?.task?.id != taskId) return@withLock false
         if (action == PostWakeAction.DEFER && !state.canDefer) return@withLock false // nobody else to do first
+        if (action == PostWakeAction.DONE && state.current?.task?.group == true) return@withLock false // done by itself
         settings.appendPostWakeEvent(PostWakeEvent(taskId, action, atMillis))
         refreshLocked()
         true
@@ -362,7 +363,8 @@ class PostWake @Inject constructor(
                 .setContentTitle(boldTitle(context.getString(R.string.notif_postwake_title_now, current.task.name + withInner)))
                 .setContentText(text)
                 .setShowWhen(true).setWhen(current.plannedEndMillis).setUsesChronometer(true).setChronometerCountDown(!current.overrun)
-                .addAction(0, context.getString(R.string.postwake_done), action(ACTION_DONE, RC_DONE, current.task.id))
+            // The head of a group is done by itself, when its last activity is ticked in the app
+            if (!current.task.group) builder.addAction(0, context.getString(R.string.postwake_done), action(ACTION_DONE, RC_DONE, current.task.id))
             if (state.canDefer) {
                 builder.addAction(0, context.getString(R.string.postwake_later), action(ACTION_LATER, RC_LATER, current.task.id))
             }
@@ -469,7 +471,12 @@ class PostWake @Inject constructor(
         fun leaveEvent(state: TimelineState, current: StepState, leftAtMillis: Long?, notDone: Set<Long>, nowMillis: Long): PostWakeEvent {
             val at = (leftAtMillis ?: nowMillis).coerceIn(minOf(current.startMillis, nowMillis), nowMillis)
             val open = state.steps.filter { it.status == StepStatus.CURRENT || it.status == StepStatus.UPCOMING }.map { it.task.id }.toSet()
-            return PostWakeEvent(current.task.id, PostWakeAction.LEAVE, at, notDone = notDone.intersect(open))
+            val said = notDone.intersect(open)
+            // A group whose activities are all left undone was not done itself
+            val groups = state.steps.filter { it.task.group && it.task.id in open }.filter { head ->
+                state.steps.filter { it.innerOf == head.task.id }.all { it.task.id in said || it.status == StepStatus.SKIPPED }
+            }.map { it.task.id }
+            return PostWakeEvent(current.task.id, PostWakeAction.LEAVE, at, notDone = said + groups)
         }
 
         const val EXTRA_PICK_LEAVE = "pick_leave"

@@ -13,6 +13,8 @@ data class TaskRec(
     val updatedAt: Long,
     val deleted: Boolean = false,
     val checked: Boolean? = null,
+    /** The head of a group of a routine (5.19); older versions do not know it and show it as an activity of 0 minutes. */
+    val group: Boolean = false,
 )
 
 /** A weekly routine with the uids of its activities. */

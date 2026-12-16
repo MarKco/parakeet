@@ -61,7 +61,7 @@ class RoomSyncStore @Inject constructor(
 
             val taskRecs = LinkedHashMap<String, TaskRec>()
             for (t in tasks.filter { travels(it.updatedAt) }) {
-                taskRecs[t.uid] = TaskRec(t.uid, t.name, t.minutes, t.buffer, t.position, t.updatedAt, false, if (full) t.checked else null)
+                taskRecs[t.uid] = TaskRec(t.uid, t.name, t.minutes, t.buffer, t.position, t.updatedAt, false, if (full) t.checked else null, t.group)
             }
             for (d in tombs.filter { it.kind == TombstoneEntity.TASK }) {
                 val live = taskRecs[d.key]
@@ -144,10 +144,10 @@ class RoomSyncStore @Inject constructor(
                     }
                 } else {
                     val differs = local == null || local.name != rec.name || local.minutes != rec.minutes ||
-                        local.buffer != rec.buffer || local.position != rec.position
+                        local.buffer != rec.buffer || local.position != rec.position || local.group != rec.group
                     if (local == null && dao.tombstones().any { it.kind == TombstoneEntity.TASK && it.key == rec.uid && it.deletedAt > rec.updatedAt }) continue
                     if (differs && (local == null || rec.updatedAt >= local.updatedAt)) {
-                        val e = TaskEntity(local?.id ?: 0, rec.name, rec.minutes, local?.checked ?: rec.checked ?: true, rec.position, rec.buffer, rec.uid, rec.updatedAt)
+                        val e = TaskEntity(local?.id ?: 0, rec.name, rec.minutes, local?.checked ?: rec.checked ?: true, rec.position, rec.buffer, rec.uid, rec.updatedAt, rec.group)
                         val id = dao.putTask(e)
                         localTasks[rec.uid] = e.copy(id = if (local != null) local.id else id)
                         dao.deleteTombstone(TombstoneEntity.TASK, rec.uid)

@@ -196,6 +196,8 @@ fun MainScreen(
     var askReorderScope by rememberSaveable { mutableStateOf(false) }
     val listState = rememberLazyListState()
     val bufferIds = remember(state.tasks) { state.tasks.filter { it.buffer }.map { it.id }.toSet() }
+    // Reordering from here would pull the activities of a group apart: that is done in the routine
+    val groupIds = remember(state.tasks) { state.tasks.filter { it.group }.map { it.id }.toSet() }
     val reorderState = rememberReorderableLazyListState(listState) { from, to ->
         val f = from.key as? Long
         val t = to.key as? Long
@@ -325,20 +327,20 @@ fun MainScreen(
         },
     ) { padding ->
         // The activity list, shared by both modes: [checkedIds] are the ticked activities
-        val taskLabels = remember(state.tasks, state.routines) { TaskLabels.of(state.tasks, state.routines) }
+        val taskLabels = remember(state.tasks, state.routines) { TaskLabels.of(state.catalog, state.routines) }
         fun LazyListScope.taskItems(checkedIds: List<Long>, onToggle: (Task) -> Unit, onReorderEnd: (draft: List<Long>) -> Unit) {
         item(key = "section") {
             SectionHeader(
-                selected = checkedIds.size,
-                total = state.tasks.size,
-                canReorder = checkedIds.count { it !in bufferIds } >= 2,
+                selected = checkedIds.count { it !in groupIds },
+                total = state.catalog.size,
+                canReorder = checkedIds.count { it !in bufferIds } >= 2 && checkedIds.none { it in groupIds },
                 reordering = reordering,
                 onToggleReorder = {
                     if (reordering) onReorderEnd(reorderDraft) else { reorderDraft = checkedIds; reordering = true }
                 },
             )
         }
-        if (state.tasks.isEmpty()) {
+        if (state.catalog.isEmpty()) {
             item(key = "empty") {
                 Text(
                     stringResource(R.string.tasks_empty),
@@ -351,7 +353,7 @@ fun MainScreen(
         }
         // The ticked activities in their order (the cushion after them), then the ones that are not ticked
         val ticked = if (reordering) reorderDraft else checkedIds
-        val shownTasks = TaskOrder.display(ticked, state.tasks)
+        val shownTasks = TaskOrder.display(ticked, state.catalog)
         if (reordering) {
             item(key = "reorderHint") {
                 Text(

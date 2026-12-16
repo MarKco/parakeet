@@ -224,6 +224,12 @@
     <string name="routine_together">insieme</string>
     <string name="routine_do_together">Fai insieme a quella sopra</string>
     <string name="routine_separate">Separa</string>
+    <string name="routine_group_make">Raggruppa queste due</string>
+    <string name="routine_group_join">Aggiungi al gruppo sopra</string>
+    <string name="group_default_name">Gruppo</string>
+    <string name="group_name">Nome del gruppo</string>
+    <string name="group_rename">Rinomina il gruppo</string>
+    <string name="routine_group_dissolve">Sciogli il gruppo %1$s (le attività restano)</string>
     <string name="routine_pick_title">Aggiungi a questa routine</string>
     <string name="routine_pick_empty">Tutte le tue attività sono già in questa routine.</string>
     <string name="routine_pick_new">Nuova attività</string>
@@ -344,7 +350,9 @@
     <string name="postwake_at_leave">Data per fatta all\'uscita</string>
     <string name="cd_postwake_alongside">%1$s: fatta nel frattempo</string>
     <string name="cd_postwake_inner_choices">mostra le scelte</string>
-    <string name="postwake_inner_later_hint">Dopo: diventa un\'attività a parte, subito dopo, con i suoi minuti. Salta: non oggi.</string>
+    <string name="postwake_inner_later">Rinvia questa</string>
+    <string name="postwake_inner_skip">Salta questa</string>
+    <string name="postwake_inner_later_hint">Rinviandola diventa un\'attività a parte, subito dopo questa.</string>
     <string name="postwake_skipped_revive">Saltata \u00b7 tocca per rimetterla</string>
     <string name="cd_torch_on">Accendi la torcia</string>
     <string name="cd_torch_off">Spegni la torcia</string>

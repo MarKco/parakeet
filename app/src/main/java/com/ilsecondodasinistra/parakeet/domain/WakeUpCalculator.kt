@@ -16,6 +16,12 @@ data class Task(
      * much, and after the alarm it is the cushion at the end of the ring, used up by anything that runs over.
      */
     val buffer: Boolean = false,
+    /**
+     * The head of a group of activities (the ones after it, up to [TaskOrder.MAX_INNER], marked "together"): it has no
+     * minutes of its own, a group lasts what its activities last, and it is done when the last of them is.
+     * It lives only inside a routine: it is not part of the catalog the user picks from.
+     */
+    val group: Boolean = false,
 )
 
 /** Result of the wake-up computation, shown on the main card. */

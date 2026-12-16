@@ -47,6 +47,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.DirectionsWalk
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ButtonDefaults
@@ -572,7 +573,7 @@ private fun StepRow(
                     Spacer(Modifier.width(8.dp))
                 }
                 if (step.innerOf == null) Text(formatDuration(step.task.minutes), style = MaterialTheme.typography.labelLarge, color = ink.copy(alpha = 0.65f))
-                if (tickable) {
+                if (tickable && !step.task.group) {
                     // Done meanwhile, alongside the current one: ticked without starting it
                     Spacer(Modifier.width(4.dp))
                     IconButton(onClick = { onAlongside(step.task.id) }, modifier = Modifier.size(40.dp)) {
@@ -596,7 +597,8 @@ private fun StepRow(
             exit = fadeOut(tween(SLIDE_MILLIS / 3)) + shrinkVertically(tween(SLIDE_MILLIS / 2)),
         ) {
             Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
+                // The head of a group has no "Done": it is done by itself when its last activity is
+                if (!step.task.group) Button(
                     onClick = { onAct(step.task.id, PostWakeAction.DONE) },
                     modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = ParakeetLime, contentColor = Color(0xFF1E290A)),
@@ -623,18 +625,17 @@ private fun StepRow(
             enter = fadeIn(tween(SLIDE_MILLIS / 2)) + expandVertically(tween(SLIDE_MILLIS / 2)),
             exit = fadeOut(tween(SLIDE_MILLIS / 3)) + shrinkVertically(tween(SLIDE_MILLIS / 2)),
         ) {
-            Column(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
+            // Small chips named after this one activity, so they are not mistaken for the buttons of the block's head
+            Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(
                         onClick = { onToggleChoices(); onInner(step.task.id, PostWakeAction.DETACH) },
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                        border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
-                    ) { Text(stringResource(R.string.postwake_later), color = ink, maxLines = 1) }
-                    OutlinedButton(
+                        label = { Text(stringResource(R.string.postwake_inner_later)) },
+                    )
+                    AssistChip(
                         onClick = { onToggleChoices(); onInner(step.task.id, PostWakeAction.OMIT) },
-                        modifier = Modifier.weight(1f).heightIn(min = 44.dp),
-                        border = BorderStroke(1.dp, ink.copy(alpha = 0.4f)),
-                    ) { Text(stringResource(R.string.postwake_skip), color = ink, maxLines = 1) }
+                        label = { Text(stringResource(R.string.postwake_inner_skip)) },
+                    )
                 }
                 Text(stringResource(R.string.postwake_inner_later_hint), style = MaterialTheme.typography.bodySmall, color = ink.copy(alpha = 0.65f))
             }

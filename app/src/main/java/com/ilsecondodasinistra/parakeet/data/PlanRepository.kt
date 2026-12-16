@@ -3,6 +3,7 @@ package com.ilsecondodasinistra.parakeet.data
 import com.ilsecondodasinistra.parakeet.domain.DayPlan
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.domain.RoutineColors
+import com.ilsecondodasinistra.parakeet.domain.TaskOrder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -58,6 +59,10 @@ class PlanRepository @Inject constructor(
      */
     suspend fun saveRoutine(routine: Routine, seed: Boolean = false): Long {
         val stamp = if (seed) 0 else clock.millis()
+        // A group left with fewer than two activities is dissolved: its one activity is a free row again
+        val catalog = tasks.tasks.first()
+        val (ids, inner, gone) = TaskOrder.settleGroups(routine.taskIds, routine.alongside, catalog)
+        val routine = routine.copy(taskIds = ids, alongside = TaskOrder.cleanAlongside(ids, inner, catalog))
         val id = if (routine.id == 0L) {
             dao.insertRoutine(routine.toEntity().copy(id = 0, position = dao.nextRoutinePosition(), uid = newUid(), updatedAt = stamp))
         } else {
@@ -66,7 +71,15 @@ class PlanRepository @Inject constructor(
         }
         dao.replaceRoutineTasks(id, routine.taskIds, routine.alongside)
         if (routine.days.isNotEmpty()) setDays(id, routine.days, stamp)
+        gone.forEach { tasks.delete(it) }
+        dropUnusedGroups()
         return id
+    }
+
+    /** Group heads no routine or one-time plan uses any more (a group taken apart, a routine deleted, an editor closed without saving). */
+    private suspend fun dropUnusedGroups() {
+        val inPlans = dao.dayPlansNow().flatMap { DayTaskIds.ids(it.taskIds) }.toSet()
+        tasks.unusedGroupIds(clock.millis() - UNUSED_GROUP_GRACE_MILLIS).filter { it !in inPlans }.forEach { tasks.delete(it) }
     }
 
     /**
@@ -96,10 +109,14 @@ class PlanRepository @Inject constructor(
 
     suspend fun deleteRoutine(id: Long) {
         val old = dao.routineById(id)
+        // its groups go with it (their heads live nowhere else)
+        val heads = tasks.tasks.first().filter { it.group }.map { it.id }.toSet()
+        val mine = dao.observeRoutineTasks().first().filter { it.routineId == id && it.taskId in heads }.map { it.taskId }
         if (old != null && old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.ROUTINE, old.uid, id, clock.millis()))
         dao.deleteDayPlansOf(id)
         dao.clearRoutineTasks(id)
         dao.deleteRoutine(id)
+        mine.forEach { head -> if (dao.observeRoutineTasks().first().none { it.taskId == head }) tasks.delete(head) }
     }
 
     /** Next free color of the palette, so two routines rarely look alike. */
@@ -110,7 +127,13 @@ class PlanRepository @Inject constructor(
 
     // ---- one-time day plans ------------------------------------------------------------------
 
-    suspend fun setDayPlan(plan: DayPlan, seed: Boolean = false) {
+    suspend fun setDayPlan(given: DayPlan, seed: Boolean = false) {
+        // A group left with fewer than two activities in this day goes (its head stays: the routine may still use it)
+        val plan = if (given is DayPlan.Custom) {
+            val catalog = tasks.tasks.first()
+            val (ids, inner) = TaskOrder.settleGroups(given.taskIds, given.alongside, catalog).let { it.first to it.second }
+            given.copy(taskIds = ids, alongside = TaskOrder.cleanAlongside(ids, inner, catalog))
+        } else given
         sync.deleteTombstone(TombstoneEntity.DAY_PLAN, plan.date.toEpochDay().toString())
         dao.upsertDayPlan(plan.toEntity().copy(updatedAt = if (seed) 0 else clock.millis()))
     }
@@ -174,6 +197,7 @@ class PlanRepository @Inject constructor(
     }
 
     private companion object {
+        const val UNUSED_GROUP_GRACE_MILLIS = 60 * 60 * 1000L
         const val KIND_SKIP = "SKIP"
         const val KIND_ROUTINE = "ROUTINE"
         const val KIND_CUSTOM = "CUSTOM"

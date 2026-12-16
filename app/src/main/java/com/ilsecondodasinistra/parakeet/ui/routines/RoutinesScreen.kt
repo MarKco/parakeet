@@ -381,9 +381,11 @@ fun RoutineEditorScreen(
     // A block lasts its head's time plus its inner ones': shown on the head with the sum spelled out
     val blockTotals = TaskOrder.blockMinutes(ordered, inner, routineTasks)
     val blockSums = TaskOrder.blocks(ordered, inner).filter { it.size > 1 }.associate { block ->
-        block.first() to block.joinToString(" + ") { id -> (routineTasks.firstOrNull { it.id == id }?.minutes ?: 0).toString() }
+        // the head of a group has no minutes of its own: its sum is the sum of its activities
+        val own = block.filter { id -> routineTasks.firstOrNull { it.id == id }?.group != true }
+        block.first() to own.joinToString(" + ") { id -> (routineTasks.firstOrNull { it.id == id }?.minutes ?: 0).toString() }
     }
-    val labels = remember(state.tasks, state.routines) { TaskLabels.of(state.tasks, state.routines) }
+    val labels = remember(state.tasks, state.routines) { TaskLabels.of(state.catalog, state.routines) }
     // Other routines as they will be once saved; only those that are on can clash, and only with a routine that is on
     val others = state.routines.filter { it.id != routineId }.map { if (it.id in disabledOthers) it.copy(enabled = false) else it }
     val owners: Map<DayOfWeek, Routine> = if (enabled) others.filter { it.enabled }.flatMap { r -> r.days.map { it to r } }.toMap() else emptyMap()
@@ -577,14 +579,39 @@ fun RoutineEditorScreen(
                             else Modifier,
                         ) {
                             if (previous != null && !task.buffer && !previous.buffer) {
-                                BlockConnector(
-                                    together = isInner,
-                                    enabled = isInner || blockInner < TaskOrder.MAX_INNER,
-                                    railColor = Color(color),
-                                    onClick = {
-                                        alongsideIds = (if (isInner) inner - task.id else inner + task.id).toList()
-                                    },
-                                )
+                                val rowHead = TaskOrder.headOf(ordered, inner, task.id)
+                                val inGroup = isInner && routineTasks.firstOrNull { it.id == rowHead }?.group == true
+                                when {
+                                    // Inside a group the rows are not pulled apart from here: drag one out, or take the row away
+                                    inGroup -> Spacer(Modifier.height(8.dp))
+                                    // A group is not put inside another one
+                                    task.group -> Spacer(Modifier.height(8.dp))
+                                    // The head of a group above the row cannot be: a group always has its activities under it
+                                    isInner -> BlockConnector(
+                                        label = stringResource(R.string.routine_separate), together = true, enabled = true, railColor = Color(color),
+                                        onClick = { alongsideIds = (inner - task.id).toList() },
+                                    )
+                                    // Under the last activity of a block: join it
+                                    previous.id in inner -> BlockConnector(
+                                        label = stringResource(R.string.routine_group_join), together = false, enabled = blockInner < TaskOrder.MAX_INNER, railColor = Color(color),
+                                        onClick = { alongsideIds = (inner + task.id).toList() },
+                                    )
+                                    // Between two free rows: a new group, named at once
+                                    else -> {
+                                        val defaultName = stringResource(R.string.group_default_name)
+                                        BlockConnector(
+                                            label = stringResource(R.string.routine_group_make), together = false, enabled = true, railColor = Color(color),
+                                            onClick = {
+                                                viewModel.addGroupHead(defaultName) { head ->
+                                                    val (moved, flags) = TaskOrder.grouped(ordered, inner, previous.id, task.id, head)
+                                                    taskIds = moved
+                                                    alongsideIds = flags.toList()
+                                                    editingId = head
+                                                }
+                                            },
+                                        )
+                                    }
+                                }
                             }
                             RoutineTaskRow(
                                 task = task,
@@ -592,6 +619,7 @@ fun RoutineEditorScreen(
                                 dragging = isDragging,
                                 handle = if (task.buffer) null else Modifier.draggableHandle(),
                                 alongside = isInner,
+                                group = task.group,
                                 blockTotal = blockTotals[task.id],
                                 blockSum = blockSums[task.id],
                                 indent = if (isInner) 28.dp else if (inBlock) 12.dp else 0.dp,
@@ -616,7 +644,8 @@ fun RoutineEditorScreen(
                                 },
                                 onEdit = { editingId = task.id },
                                 onRemove = {
-                                    val (ids, rest) = TaskOrder.removed(ordered, inner, task.id)
+                                    // The head of a group takes the group apart (its activities stay as free rows)
+                                    val (ids, rest) = if (task.group) TaskOrder.dissolved(ordered, inner, task.id) else TaskOrder.removed(ordered, inner, task.id)
                                     taskIds = ids
                                     alongsideIds = rest.toList()
                                     editsRaw = editsRaw.filterNot { parseEdit(it)?.taskId == task.id }
@@ -718,7 +747,7 @@ fun RoutineEditorScreen(
         )
     }
     if (showPicker) {
-        val candidates = state.tasks.filter { it.id !in taskIds }
+        val candidates = state.catalog.filter { it.id !in taskIds }
         AlertDialog(
             onDismissRequest = { showPicker = false },
             title = { Text(stringResource(R.string.routine_pick_title)) },
@@ -785,7 +814,7 @@ private fun Label(res: Int) {
 @Composable
 private fun RoutineTaskRow(
     task: Task, color: Color, dragging: Boolean, handle: Modifier?, onMove: (delta: Int) -> Unit, onEdit: () -> Unit, onRemove: () -> Unit,
-    alongside: Boolean = false, indent: androidx.compose.ui.unit.Dp = 0.dp,
+    alongside: Boolean = false, group: Boolean = false, indent: androidx.compose.ui.unit.Dp = 0.dp,
     /** For the head of a block: what the whole block takes, and the sum that makes it ("25 + 5 + 10"). */
     blockTotal: Int? = null, blockSum: String? = null,
 ) {
@@ -793,7 +822,7 @@ private fun RoutineTaskRow(
     val down = stringResource(R.string.reorder_move_down)
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = if (dragging) color.copy(alpha = 0.32f) else color.copy(alpha = if (alongside) 0.09f else 0.16f),
+        color = if (dragging) color.copy(alpha = 0.32f) else color.copy(alpha = if (alongside) 0.09f else if (group) 0.26f else 0.16f),
         shadowElevation = if (dragging) 8.dp else 0.dp,
         modifier = Modifier.fillMaxWidth().padding(start = indent).then(
             if (handle != null) Modifier.semantics { customActions = listOf(CustomAccessibilityAction(up) { onMove(-1); true }, CustomAccessibilityAction(down) { onMove(1); true }) }
@@ -822,7 +851,10 @@ private fun RoutineTaskRow(
                 )
             }
             Column(Modifier.weight(1f)) {
-                Text(task.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(
+                    task.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    fontWeight = if (group) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                )
                 if (blockSum != null) {
                     // The count is shown: the head takes the time of all the activities done together with it
                     Text(blockSum, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -837,7 +869,11 @@ private fun RoutineTaskRow(
                 Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.cd_edit_task, task.name), tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(22.dp))
             }
             IconButton(onClick = onRemove) {
-                Icon(Icons.Filled.Close, contentDescription = stringResource(R.string.routine_remove_task, task.name), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = stringResource(if (group) R.string.routine_group_dissolve else R.string.routine_remove_task, task.name),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -876,8 +912,7 @@ private fun Modifier.drawBlockRail(rail: BlockRail, color: Color, topInset: andr
  * Disabled when the block already holds as many as it can.
  */
 @Composable
-private fun BlockConnector(together: Boolean, enabled: Boolean, railColor: Color, onClick: () -> Unit) {
-    val label = stringResource(if (together) R.string.routine_separate else R.string.routine_do_together)
+private fun BlockConnector(label: String, together: Boolean, enabled: Boolean, railColor: Color, onClick: () -> Unit) {
     Box(Modifier.fillMaxWidth().height(28.dp), contentAlignment = Alignment.Center) {
         TextButton(
             onClick = onClick, enabled = enabled,

@@ -23,17 +23,19 @@ class TaskRepository @Inject constructor(
 
     suspend fun count() = dao.count()
 
-    suspend fun add(name: String, minutes: Int, checked: Boolean = true, buffer: Boolean = false, seed: Boolean = false): Long =
+    suspend fun unusedGroupIds(before: Long): List<Long> = dao.unusedGroupIds(before)
+
+    suspend fun add(name: String, minutes: Int, checked: Boolean = true, buffer: Boolean = false, seed: Boolean = false, group: Boolean = false): Long =
         dao.insert(
             TaskEntity(
-                name = name.trim(), minutes = minutes, checked = checked, position = dao.nextPosition(), buffer = buffer,
+                name = name.trim(), minutes = minutes, checked = checked, position = dao.nextPosition(), buffer = buffer, group = group,
                 uid = newUid(), updatedAt = if (seed) 0 else clock.millis(),
             ),
         )
 
     suspend fun update(task: Task) {
         val old = dao.byId(task.id) ?: return
-        val changed = old.name != task.name || old.minutes != task.minutes || old.position != task.position || old.buffer != task.buffer
+        val changed = old.name != task.name || old.minutes != task.minutes || old.position != task.position || old.buffer != task.buffer || old.group != task.group
         // `checked` is this device's own business: ticking alone does not count as an edit
         dao.update(task.toEntity(old.uid, if (changed) clock.millis() else old.updatedAt))
     }

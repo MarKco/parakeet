@@ -611,4 +611,60 @@ class PostWakeTimelineTest {
         val events = listOf(PostWakeEvent(2, OMIT, 1000L), PostWakeEvent(3, DETACH, 2000L))
         assertEquals(events, PostWakeTimeline.decode(PostWakeTimeline.encode(events)))
     }
+
+    // A group: its own head (no minutes) over Doccia 15 and Colazione 20, then Vestirsi 10; exit 08:05 (the group takes 35 min)
+    private val head = Task(9, "Mattina", 0, true, group = true)
+    private val groupTasks = listOf(head, tasks[0], tasks[1], tasks[2])
+    private fun group(now: Long, vararg events: PostWakeEvent) =
+        PostWakeTimeline.compute(wake, blockExit, groupTasks, events.toList(), now, alongside = setOf(1L, 2L))
+
+    @Test fun theHeadOfAGroupTakesTheTimeOfItsActivities() {
+        val t = group(at(7, 5))
+        assertEquals(listOf(9L, 1L, 2L, 3L), t.steps.map { it.task.id })
+        assertEquals(StepStatus.CURRENT, t.steps[0].status)
+        assertEquals(35, t.steps[0].task.minutes)
+        assertEquals(at(7, 35), t.steps[3].startMillis)
+        assertEquals(20 * minute, t.marginMillis)
+    }
+
+    @Test fun theHeadIsDoneWhenTheLastActivityIsTickedAndTheTimeIsTheRealOne() {
+        val half = group(at(7, 20), PostWakeEvent(1, ALONGSIDE, at(7, 10)))
+        assertEquals(StepStatus.CURRENT, half.steps[0].status)
+        val done = group(at(7, 25), PostWakeEvent(1, ALONGSIDE, at(7, 10)), PostWakeEvent(2, ALONGSIDE, at(7, 15)))
+        assertEquals(StepStatus.DONE, done.steps[0].status)
+        assertEquals(at(7, 15), done.steps[0].endMillis) // 20 min early: the time not used goes to the margin
+        assertEquals(StepStatus.CURRENT, done.steps[3].status)
+        assertEquals(at(7, 15), done.steps[3].startMillis)
+        assertEquals(StepStatus.DONE, done.steps[1].status)
+    }
+
+    @Test fun skippingTheLastOneAlsoClosesTheGroupAndUntickingReopensIt() {
+        val closed = group(at(7, 25), PostWakeEvent(1, ALONGSIDE, at(7, 10)), PostWakeEvent(2, OMIT, at(7, 15)))
+        assertEquals(StepStatus.DONE, closed.steps[0].status)
+        assertEquals(StepStatus.SKIPPED, closed.steps[2].status)
+        val reopened = group(at(7, 25), PostWakeEvent(1, ALONGSIDE, at(7, 10)), PostWakeEvent(2, ALONGSIDE, at(7, 15)), PostWakeEvent(2, REVIVE, at(7, 16)))
+        assertEquals(StepStatus.CURRENT, reopened.steps[0].status)
+        assertEquals(StepStatus.UPCOMING, reopened.steps[2].status)
+    }
+
+    @Test fun skippingTheHeadSkipsEverythingNotTicked() {
+        val t = group(at(7, 20), PostWakeEvent(1, ALONGSIDE, at(7, 10)), PostWakeEvent(9, SKIP, at(7, 12)))
+        assertEquals(StepStatus.SKIPPED, t.steps[0].status)
+        assertEquals(StepStatus.DONE, t.steps[1].status) // ticked: stays done
+        assertEquals(StepStatus.SKIPPED, t.steps[2].status) // not ticked: skipped with the group, not an activity of its own
+        assertEquals(9L, t.steps[2].innerOf)
+    }
+
+    @Test fun aGroupWhoseActivitiesAreAllDoneBeforeItsTurnIsDoneAtOnce() {
+        // Doccia is current at 07:00, so give the group a predecessor: Vestirsi first, the group later
+        val reordered = listOf(tasks[2], head, tasks[0], tasks[1])
+        val t = PostWakeTimeline.compute(
+            wake, blockExit, reordered,
+            listOf(PostWakeEvent(1, ALONGSIDE, at(7, 2)), PostWakeEvent(2, ALONGSIDE, at(7, 3))), at(7, 5), alongside = setOf(1L, 2L),
+        )
+        assertEquals(StepStatus.CURRENT, t.steps[0].status) // Vestirsi, 10 min
+        assertEquals(StepStatus.DONE, t.steps[1].status)
+        assertEquals(at(7, 10), t.steps[1].startMillis) // no time for the group any more
+        assertEquals(at(7, 10), t.steps[1].endMillis)
+    }
 }

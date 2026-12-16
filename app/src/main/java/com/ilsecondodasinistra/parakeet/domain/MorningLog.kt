@@ -24,6 +24,8 @@ data class LogTask(
     val during: String? = null,
     /** Inside a block (from 5.16): its minutes are already part of its head's [plannedMin], which is the whole block. */
     val inner: Boolean = false,
+    /** The head of a group (5.19): its [plannedMin] is the sum of its activities'; no suggestion is made about it. */
+    val group: Boolean = false,
 ) {
     companion object {
         const val DONE = "DONE"
@@ -100,6 +102,7 @@ object MorningLogBuilder {
                 timed = actual != null,
                 during = step.during?.takeIf { step.alongside && !step.atLeave && step.innerOf == null }?.let { uidOf(it.id) },
                 inner = step.innerOf != null,
+                group = step.task.group,
             )
         }
         val finishedAt = if (resolved) state.leftAtMillis ?: state.segments.maxOfOrNull { it.endMillis } ?: state.startAtMillis else null

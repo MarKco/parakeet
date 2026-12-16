@@ -77,6 +77,11 @@ fun LeaveSheet(state: TimelineState, onConfirm: (leftAtMillis: Long, notDone: Se
             }
             Text(stringResource(R.string.leave_sheet_done), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
             open.forEach { step ->
+                if (step.task.group) {
+                    // The head of a group is not ticked: it is done when its activities are
+                    Text(step.task.name, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 6.dp))
+                    return@forEach
+                }
                 val on = step.task.id !in unchecked
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp)

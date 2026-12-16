@@ -3,20 +3,21 @@ package com.ilsecondodasinistra.parakeet
 import com.ilsecondodasinistra.parakeet.domain.Task
 import com.ilsecondodasinistra.parakeet.domain.TaskOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TaskBlocksTest {
-    private val catalog = (1..7).map { Task(it.toLong(), "T$it", 10, true) } + Task(9, "Cuscinetto", 5, true, buffer = true)
+    private val catalog = (1..12).map { Task(it.toLong(), "T$it", 10, true) } + Task(99, "Cuscinetto", 5, true, buffer = true)
 
     @Test fun theFirstActivityAndTheCushionAreNeverInner() {
-        val order = listOf(1L, 2L, 3L, 9L)
-        assertEquals(setOf(2L), TaskOrder.cleanAlongside(order, setOf(1L, 2L, 9L), catalog))
+        val order = listOf(1L, 2L, 3L, 99L)
+        assertEquals(setOf(2L), TaskOrder.cleanAlongside(order, setOf(1L, 2L, 99L), catalog))
     }
 
-    @Test fun aBlockHoldsAtMostFourInnerOnes() {
-        val order = (1L..7L).toList()
-        // the fifth inner one (6) starts a block of its own; 7 is inside that one
-        assertEquals(setOf(2L, 3L, 4L, 5L, 7L), TaskOrder.cleanAlongside(order, (2L..7L).toSet(), catalog))
+    @Test fun aBlockHoldsAtMostEightInnerOnes() {
+        val order = (1L..11L).toList()
+        // the ninth inner one (10) starts a block of its own; 11 is inside that one
+        assertEquals((2L..9L).toSet() + 11L, TaskOrder.cleanAlongside(order, (2L..11L).toSet(), catalog))
     }
 
     @Test fun groupingNeverChangesThePlan() {
@@ -80,5 +81,41 @@ class TaskBlocksTest {
         val order = (1L..5L).toList()
         val inner = setOf(2L)
         assertEquals(listOf(3L, 4L, 1L, 2L, 5L) to inner, TaskOrder.moveRow(order, inner, 0, 3))
+    }
+
+    // ---- groups ----
+    private val groupCatalog = catalog + Task(50, "Mattina", 0, true, group = true) + Task(51, "Sera", 0, true, group = true)
+
+    @Test fun theHeadOfAGroupIsNeverInner() {
+        assertEquals(setOf(2L), TaskOrder.cleanAlongside(listOf(1L, 2L, 50, 3L), setOf(2L, 50L), groupCatalog))
+    }
+
+    @Test fun oldBlocksGetAHeadOfTheirOwnAndKeepTheirTime() {
+        var next = 50L
+        val (order, inner) = TaskOrder.groupBlocks(listOf(1L, 2L, 3L, 4L), setOf(2L, 3L), newHead = { next++ })
+        assertEquals(listOf(50L, 1L, 2L, 3L, 4L), order)
+        assertEquals(setOf(1L, 2L, 3L), inner) // the old head is now the first inner one
+    }
+
+    @Test fun theConnectorMakesAGroupOfTwoRowsUnderANewHead() {
+        val (order, inner) = TaskOrder.grouped(listOf(1L, 2L, 3L), emptySet(), above = 2L, id = 3L, header = 50L)
+        assertEquals(listOf(1L, 50L, 2L, 3L), order)
+        assertEquals(setOf(2L, 3L), inner)
+    }
+
+    @Test fun takingAGroupApartKeepsItsActivitiesAsFreeRows() {
+        val (order, inner) = TaskOrder.dissolved(listOf(1L, 50L, 2L, 3L, 4L), setOf(2L, 3L), 50L)
+        assertEquals(listOf(1L, 2L, 3L, 4L), order)
+        assertTrue(inner.isEmpty())
+    }
+
+    @Test fun aGroupWithOneActivityLeftDissolvesByItself() {
+        val (order, inner, gone) = TaskOrder.settleGroups(listOf(50L, 1L, 2L, 3L), setOf(1L, 2L), groupCatalog)
+        assertEquals(listOf(50L, 1L, 2L, 3L), order) // two inside: stays
+        assertTrue(gone.isEmpty())
+        val (order2, inner2, gone2) = TaskOrder.settleGroups(listOf(50L, 1L, 3L), setOf(1L), groupCatalog)
+        assertEquals(listOf(1L, 3L), order2)
+        assertTrue(inner2.isEmpty())
+        assertEquals(setOf(50L), gone2)
     }
 }

@@ -11,6 +11,7 @@ import androidx.room.Transaction
 import androidx.room.Update
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import com.ilsecondodasinistra.parakeet.domain.TaskOrder
 import kotlinx.coroutines.flow.Flow
 
 /** Weekly template. [daysMask]: bit 0 = Monday … bit 6 = Sunday. */
@@ -62,6 +63,9 @@ interface PlanDao {
 
     @Query("SELECT * FROM routines WHERE id = :id")
     suspend fun routineById(id: Long): RoutineEntity?
+
+    @Query("SELECT * FROM day_plans")
+    suspend fun dayPlansNow(): List<DayPlanEntity>
 
     @Query("SELECT * FROM day_plans WHERE epochDay = :epochDay")
     suspend fun dayPlanOf(epochDay: Long): DayPlanEntity?
@@ -165,6 +169,60 @@ val MIGRATION_4_5 = object : Migration(4, 5) {
 val MIGRATION_6_7 = object : Migration(6, 7) {
     override fun migrate(db: SupportSQLiteDatabase) {
         db.execSQL("ALTER TABLE `routine_tasks` ADD COLUMN `alongside` INTEGER NOT NULL DEFAULT 0")
+    }
+}
+
+/**
+ * 5.18 → 5.19: groups have a head of their own. Every block made so far (a head with activities done alongside it)
+ * gets a new head named after the old one, which becomes the first activity of the group, keeping its minutes: the
+ * plan lasts the same. Routines and one-time plans; an activity list already in use by a morning in progress is left as it is.
+ */
+val MIGRATION_7_8 = object : Migration(7, 8) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `tasks` ADD COLUMN `group` INTEGER NOT NULL DEFAULT 0")
+        val now = System.currentTimeMillis()
+
+        fun newHeadOf(oldHead: Long): Long {
+            val name = db.query("SELECT `name` FROM `tasks` WHERE `id` = ?", arrayOf<Any>(oldHead)).use { if (it.moveToFirst()) it.getString(0) else "" }
+            db.execSQL(
+                "INSERT INTO `tasks` (`name`, `minutes`, `checked`, `position`, `buffer`, `uid`, `updatedAt`, `group`) VALUES " +
+                    "(?, 0, 1, (SELECT COALESCE(MAX(`position`), -1) + 1 FROM `tasks`), 0, lower(hex(randomblob(16))), ?, 1)",
+                arrayOf<Any>(name, now),
+            )
+            return db.query("SELECT last_insert_rowid()").use { it.moveToFirst(); it.getLong(0) }
+        }
+
+        // Routines
+        val routineIds = db.query("SELECT `id` FROM `routines`").use { c -> buildList { while (c.moveToNext()) add(c.getLong(0)) } }
+        for (routineId in routineIds) {
+            val rows = db.query("SELECT `taskId`, `alongside` FROM `routine_tasks` WHERE `routineId` = ? ORDER BY `position`, `taskId`", arrayOf<Any>(routineId))
+                .use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to (c.getInt(1) != 0)) } }
+            val order = rows.map { it.first }
+            val inner = rows.filter { it.second }.map { it.first }.toSet()
+            val (grouped, flags) = TaskOrder.groupBlocks(order, inner, ::newHeadOf)
+            if (grouped == order) continue
+            db.execSQL("DELETE FROM `routine_tasks` WHERE `routineId` = ?", arrayOf<Any>(routineId))
+            grouped.forEachIndexed { i, id ->
+                db.execSQL(
+                    "INSERT INTO `routine_tasks` (`routineId`, `taskId`, `position`, `alongside`) VALUES (?, ?, ?, ?)",
+                    arrayOf<Any>(routineId, id, i, if (id in flags) 1 else 0),
+                )
+            }
+            db.execSQL("UPDATE `routines` SET `updatedAt` = ? WHERE `id` = ?", arrayOf<Any>(now, routineId))
+        }
+
+        // One-time plans with their own activities
+        val plans = db.query("SELECT `epochDay`, `taskIds` FROM `day_plans` WHERE `kind` = 'CUSTOM'")
+            .use { c -> buildList { while (c.moveToNext()) add(c.getLong(0) to c.getString(1)) } }
+        for ((day, raw) in plans) {
+            val (order, inner) = DayTaskIds.decode(raw)
+            val (grouped, flags) = TaskOrder.groupBlocks(order, inner, ::newHeadOf)
+            if (grouped == order) continue
+            db.execSQL(
+                "UPDATE `day_plans` SET `taskIds` = ?, `updatedAt` = ? WHERE `epochDay` = ?",
+                arrayOf<Any>(DayTaskIds.encode(grouped, flags), now, day),
+            )
+        }
     }
 }
 

@@ -92,8 +92,10 @@ fun TaskDialog(
 ) {
     var name by rememberSaveable { mutableStateOf(task?.name.orEmpty()) }
     var minutes by rememberSaveable { mutableStateOf(task?.minutes?.toString() ?: "10") }
-    val minutesValue = minutes.toIntOrNull()
-    val valid = name.isNotBlank() && minutesValue != null && minutesValue in 1..600
+    // The head of a group has a name and nothing else: it lasts what its activities last
+    val isGroup = task?.group == true
+    val minutesValue = if (isGroup) 0 else minutes.toIntOrNull()
+    val valid = name.isNotBlank() && minutesValue != null && (isGroup || minutesValue in 1..600)
     // What was just added, shown in the dialog since the confirmation snackbar is hidden behind it
     var lastAdded by rememberSaveable { mutableStateOf<String?>(null) }
     val nameFocus = remember { FocusRequester() }
@@ -102,18 +104,18 @@ fun TaskDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(if (task == null) R.string.add_task else R.string.edit_task)) },
+        title = { Text(stringResource(if (task == null) R.string.add_task else if (isGroup) R.string.group_rename else R.string.edit_task)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text(stringResource(R.string.task_name)) },
+                    label = { Text(stringResource(if (isGroup) R.string.group_name else R.string.task_name)) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth().focusRequester(nameFocus),
                 )
-                OutlinedTextField(
+                if (!isGroup) OutlinedTextField(
                     value = minutes,
                     onValueChange = { minutes = it.filter(Char::isDigit).take(3) },
                     label = { Text(stringResource(R.string.task_minutes)) },
@@ -122,7 +124,7 @@ fun TaskDialog(
                     shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!isGroup) androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     QuickDurations.forEach { d ->
                         FilterChip(selected = minutes == d.toString(), onClick = { minutes = d.toString() }, label = { Text("$d") }, modifier = Modifier.heightIn(min = 40.dp))
                     }

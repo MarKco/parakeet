@@ -208,6 +208,22 @@ object PostWakeTimeline {
             .filter { it.taskId == id && it.action in LOOSE && it.atMillis <= upTo }
             .maxWithOrNull(compareBy { it.atMillis })?.takeIf { it.action == PostWakeAction.ALONGSIDE }?.atMillis
 
+        /**
+         * When the activities of the group headed by [headId] were all dealt with (ticked or skipped) by [upTo]: the moment
+         * of the last one; Long.MIN_VALUE when nothing is left in the group; null while something is still waiting.
+         */
+        fun groupDoneAt(headId: Long, upTo: Long): Long? {
+            var latest = Long.MIN_VALUE
+            for (inner in innerOf[headId].orEmpty()) {
+                val last = events
+                    .filter { it.taskId == inner.id && it.action in LOOSE && it.atMillis <= upTo }
+                    .maxWithOrNull(compareBy { it.atMillis }) ?: return null
+                if (last.action != PostWakeAction.ALONGSIDE && last.action != PostWakeAction.OMIT) return null
+                latest = maxOf(latest, last.atMillis)
+            }
+            return latest
+        }
+
         /** True when the last thing said about [id] up to [upTo] is that it was skipped for today (it is inside a block). */
         fun omitted(id: Long, upTo: Long): Boolean = events
             .filter { it.taskId == id && it.action in LOOSE && it.atMillis <= upTo }
@@ -223,7 +239,9 @@ object PostWakeTimeline {
                 for (r in loose) if (events[r].taskId == inner.id && events[r].atMillis <= at) looseDone += r
                 val index = tasks.indexOfFirst { it.id == inner.id }
                 val ticked = tickOf(inner.id, at)
-                if (ticked == null && (inner.id in notDone || omitted(inner.id, at))) {
+                // Skipping the head of a group skips everything not ticked in it; in a plain block those become activities of their own
+                val groupSkip = action == PostWakeAction.SKIP && tasks.firstOrNull { it.id == headId }?.group == true
+                if (ticked == null && (inner.id in notDone || omitted(inner.id, at) || groupSkip)) {
                     // Skipped by itself, or said not done when leaving: skipped with its head, no time on the ring
                     segments += StepState(inner, StepStatus.SKIPPED, cursor, cursor, cursor, index, false, innerOf = headId)
                 } else if (ticked != null || action != PostWakeAction.SKIP) {
@@ -251,7 +269,9 @@ object PostWakeTimeline {
                     }
                     .minByOrNull { events[it].atMillis }
             } else null
-            val event = eventIndex?.let { events[it] }
+            // The head of a group is done by itself when the last of its activities is: no "Done" for it
+            val groupAt = if (eventIndex == null && task.group) groupDoneAt(task.id, nowMillis) else null
+            val event = eventIndex?.let { events[it] } ?: groupAt?.let { PostWakeEvent(task.id, PostWakeAction.DONE, maxOf(it, start)) }
             if (eventIndex != null) consumed += eventIndex
             val state = when {
                 event != null -> {
