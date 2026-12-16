@@ -45,6 +45,10 @@ interface TaskDao {
     @Query("SELECT id, uid FROM tasks WHERE id IN (:ids)")
     suspend fun uidsByIds(ids: List<Long>): List<TaskUid>
 
+    /** Heads of groups that no routine uses, made before [before] (a head just made may still be waiting for its routine to be saved). */
+    @Query("SELECT id FROM tasks WHERE `group` = 1 AND updatedAt < :before AND id NOT IN (SELECT taskId FROM routine_tasks)")
+    suspend fun unusedGroupIds(before: Long): List<Long>
+
     @Query("SELECT COUNT(*) FROM tasks")
     suspend fun count(): Int
 

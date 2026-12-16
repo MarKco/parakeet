@@ -238,6 +238,12 @@
     <string name="routine_together">together</string>
     <string name="routine_do_together">Do together with the one above</string>
     <string name="routine_separate">Separate</string>
+    <string name="routine_group_make">Group these two</string>
+    <string name="routine_group_join">Add to the group above</string>
+    <string name="group_default_name">Group</string>
+    <string name="group_name">Group name</string>
+    <string name="group_rename">Rename group</string>
+    <string name="routine_group_dissolve">Take group %1$s apart (its activities stay)</string>
     <string name="routine_pick_title">Add to this routine</string>
     <string name="routine_pick_empty">All your activities are already in this routine.</string>
     <string name="routine_pick_new">New activity</string>
@@ -358,7 +364,9 @@
     <string name="postwake_at_leave">Taken as done when you left</string>
     <string name="cd_postwake_alongside">%1$s: done meanwhile</string>
     <string name="cd_postwake_inner_choices">show choices</string>
-    <string name="postwake_inner_later_hint">Later: it becomes an activity of its own, right after, with its own minutes. Skip: not today.</string>
+    <string name="postwake_inner_later">Postpone this one</string>
+    <string name="postwake_inner_skip">Skip this one</string>
+    <string name="postwake_inner_later_hint">Postponing makes it an activity of its own, right after this one.</string>
     <string name="postwake_skipped_revive">Skipped \u00b7 tap to bring it back</string>
     <string name="cd_torch_on">Turn the flashlight on</string>
     <string name="cd_torch_off">Turn the flashlight off</string>

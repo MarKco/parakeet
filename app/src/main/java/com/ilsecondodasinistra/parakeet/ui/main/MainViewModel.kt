@@ -83,6 +83,7 @@ data class MainUiState(
     val showOnboarding: Boolean = false,
     val showAlarmIntro: Boolean = false,
     val now: LocalDateTime = LocalDateTime.now(),
+    /** Every activity, the heads of groups included (they live in routines only: see [catalog]). */
     val tasks: List<Task> = emptyList(),
     val routines: List<Routine> = emptyList(),
     val ribbon: List<DaySchedule> = emptyList(),
@@ -117,7 +118,10 @@ data class MainUiState(
     val marks: Map<LocalDate, Int> = emptyMap(),
     /** The first hint of the statistics that was not closed (null = none): the card on the main screen. */
     val suggestion: Suggestion? = null,
-)
+) {
+    /** The activities the user picks from: everything but the heads of groups. */
+    val catalog: List<Task> get() = tasks.filter { !it.group }
+}
 
 sealed interface MainEvent {
     /** The alarm moved (or disappeared) after a change: confirmation snackbar. */
@@ -538,8 +542,13 @@ class MainViewModel @Inject constructor(
 
     /** New routine from [routine]: same exit time and activities, a new colour, no days; [onCreated] gets its id. */
     fun duplicateRoutine(routine: Routine, onCreated: (Long) -> Unit) = viewModelScope.launch {
+        // Each routine has heads of groups of its own: the copy gets copies of them
+        val catalog = state.value.tasks
+        val headCopies = routine.taskIds.mapNotNull { id -> catalog.firstOrNull { it.id == id && it.group } }
+            .associate { it.id to tasks.add(it.name, 0, group = true) }
         val copy = routine.copy(
             id = 0,
+            taskIds = routine.taskIds.map { headCopies[it] ?: it },
             name = context.getString(R.string.routine_copy_name, routine.name),
             color = plan.nextColor(),
             days = emptySet(),
@@ -625,6 +634,11 @@ class MainViewModel @Inject constructor(
     }
 
     fun restoreTask(task: Task) = viewModelScope.launch { tasks.restore(task); afterChange() }
+
+    /** A new group head from the routine editor (it has no minutes: the group lasts what its activities last). */
+    fun addGroupHead(name: String, onAdded: (Long) -> Unit) = viewModelScope.launch {
+        onAdded(tasks.add(name, 0, group = true))
+    }
 
     /** Adds an activity from the routine editor; returns its id through [onAdded]. */
     fun addCatalogTask(name: String, minutes: Int, onAdded: (Long) -> Unit) = viewModelScope.launch {

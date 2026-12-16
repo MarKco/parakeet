@@ -168,7 +168,9 @@ object MorningStats {
      * rules, most useful first.
      */
     fun suggestions(logs: List<MorningLog>, todayEpochDay: Long): List<Suggestion> {
+        // The head of a group has no time of its own to put right, nor a place to be skipped from: no suggestions about it
         val recent = logs.filter { it.followed && it.epochDay > todayEpochDay - SUGGESTION_WINDOW_DAYS }
+            .map { log -> log.copy(tasks = log.tasks.filter { !it.group }) }
         if (recent.size < MIN_MORNINGS) return emptyList()
         val out = mutableListOf<Suggestion>()
 

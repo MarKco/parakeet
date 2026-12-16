@@ -23,6 +23,8 @@ class TaskRepository @Inject constructor(
 
     suspend fun count() = dao.count()
 
+    suspend fun unusedGroupIds(before: Long): List<Long> = dao.unusedGroupIds(before)
+
     suspend fun add(name: String, minutes: Int, checked: Boolean = true, buffer: Boolean = false, seed: Boolean = false, group: Boolean = false): Long =
         dao.insert(
             TaskEntity(

@@ -121,6 +121,7 @@ class PostWakeViewModel @Inject constructor(
         val timeline = state.value.timeline ?: return
         if (timeline.current?.task?.id != taskId) return
         if (action == PostWakeAction.DEFER && !timeline.canDefer) return
+        if (action == PostWakeAction.DONE && timeline.current?.task?.group == true) return
         val now = System.currentTimeMillis()
         record(PostWakeEvent(taskId, action, now)) { postWake.act(taskId, action, now) }
     }

@@ -64,6 +64,9 @@ interface PlanDao {
     @Query("SELECT * FROM routines WHERE id = :id")
     suspend fun routineById(id: Long): RoutineEntity?
 
+    @Query("SELECT * FROM day_plans")
+    suspend fun dayPlansNow(): List<DayPlanEntity>
+
     @Query("SELECT * FROM day_plans WHERE epochDay = :epochDay")
     suspend fun dayPlanOf(epochDay: Long): DayPlanEntity?
 
