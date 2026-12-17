@@ -128,6 +128,8 @@ class AlarmSync @Inject constructor(
         if (next == null || next.wakeAt!!.toMillis() - nowMillis > preAlarmMillis) {
             NotificationManagerCompat.from(context).cancel(NOTIF_PRE_ALARM)
         }
+        // ... and one shown for a day that is no longer the next alarm (skipped, moved, already rung) goes too
+        dismissStaleUpcoming(next?.date)
         if (s.plan.preAlarmNotify && next?.wakeAt != null) {
             val at = next.wakeAt.toMillis() - preAlarmMillis
             if (at > nowMillis) schedule(ACTION_PRE_ALARM, at, next.date) else cancel(ACTION_PRE_ALARM)
@@ -142,6 +144,17 @@ class AlarmSync @Inject constructor(
         next
     }
 
+    /** The "upcoming" and evening notifications on screen that were made for a day other than [nextDay]. */
+    private fun dismissStaleUpcoming(nextDay: LocalDate?) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        runCatching {
+            manager.activeNotifications
+                .filter { it.id == NOTIF_PRE_ALARM || it.id == NOTIF_EVENING }
+                .filter { it.notification.extras.getLong(EXTRA_DAY, -1L) != (nextDay?.toEpochDay() ?: -2L) }
+                .forEach { manager.cancel(it.id) }
+        }
+    }
+
     /** Called by [AlarmReceiver] when the armed wake-up rings: that date is done, arm the following one. */
     suspend fun onRang() {
         settings.current().plan.armedDay?.let { settings.setLastRungDay(it) }
@@ -152,7 +165,11 @@ class AlarmSync @Inject constructor(
             runCatching { morningLogger.close(old, tasks.tasks.first(), System.currentTimeMillis()) }
         }
         settings.clearPostWakeSession()
-        NotificationManagerCompat.from(context).cancel(NOTIF_PRE_ALARM)
+        // A new morning: what was left of yesterday's (the evening reminder, "time to leave", the live one, the summary) is over
+        Notifications.dismiss(
+            context, NOTIF_PRE_ALARM, NOTIF_EVENING, Notifications.ID_EXIT, Notifications.ID_POST_WAKE,
+            Notifications.ID_POST_WAKE_ALERT, Notifications.ID_POST_WAKE_SUMMARY,
+        )
         sync()
     }
 
@@ -211,10 +228,13 @@ class AlarmSync @Inject constructor(
             .setSilent(true)
             .setAutoCancel(true)
             .setContentIntent(open)
+            .addExtras(android.os.Bundle().apply { putLong(EXTRA_DAY, day) })
             .addAction(0, context.getString(if (evening) R.string.notif_skip_tomorrow else R.string.notif_skip_this), skip)
             .build()
         @Suppress("MissingPermission") // checked by Notifications.canPost
         NotificationManagerCompat.from(context).notify(if (evening) NOTIF_EVENING else NOTIF_PRE_ALARM, notification)
+        // A newer notification: yesterday's "how it went" has been seen by now
+        Notifications.dismiss(context, Notifications.ID_POST_WAKE_SUMMARY)
     }
 
     private fun LocalDateTime.toMillis(): Long = atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
@@ -227,8 +247,8 @@ class AlarmSync @Inject constructor(
         private const val RC_PRE_ALARM = 10
         private const val RC_EVENING = 11
         private const val RC_SKIP = 12
-        private const val NOTIF_PRE_ALARM = 10
-        private const val NOTIF_EVENING = 11
+        private const val NOTIF_PRE_ALARM = Notifications.ID_PRE_ALARM
+        private const val NOTIF_EVENING = Notifications.ID_EVENING
         private val TIME: DateTimeFormatter = DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
     }
 }

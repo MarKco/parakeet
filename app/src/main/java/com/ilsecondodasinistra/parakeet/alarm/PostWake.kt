@@ -293,6 +293,7 @@ class PostWake @Inject constructor(
             return
         }
         val showing = s.postWake.notify && Notifications.canPost(context)
+        if (state.allResolved) NotificationManagerCompat.from(context).cancel(ALERT_ID) // nothing is late any more
         if (showing) post(state, s.postWake.ring)
         else NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID)
         // The one alert of the morning: the margin is gone and the plan no longer fits before the exit
@@ -324,6 +325,8 @@ class PostWake @Inject constructor(
             .build()
         @Suppress("MissingPermission") // checked above
         NotificationManagerCompat.from(context).notify(SUMMARY_ID, notification)
+        // The morning is told: "time to leave", the live one and the late alert have nothing more to say
+        Notifications.dismiss(context, Notifications.ID_EXIT, NOTIFICATION_ID, ALERT_ID)
     }
 
     private fun openIntent(ring: Boolean): PendingIntent = PendingIntent.getActivity(
@@ -489,15 +492,15 @@ class PostWake @Inject constructor(
         const val ACTION_ON_TIME = "com.ilsecondodasinistra.parakeet.POSTWAKE_ON_TIME"
         const val ACTION_LEAVE = "com.ilsecondodasinistra.parakeet.POSTWAKE_LEAVE"
         const val EXTRA_TASK = "task"
-        private const val NOTIFICATION_ID = 20
+        private const val NOTIFICATION_ID = Notifications.ID_POST_WAKE
         private const val RC_TICK = 20
         private const val RC_DONE = 21
         private const val RC_LATER = 22
         private const val RC_OPEN = 23
         const val RC_ON_TIME = 25
         private const val RC_LEAVE = 26
-        private const val ALERT_ID = 21
-        private const val SUMMARY_ID = 22
+        private const val ALERT_ID = Notifications.ID_POST_WAKE_ALERT
+        private const val SUMMARY_ID = Notifications.ID_POST_WAKE_SUMMARY
         private const val SUMMARY_TIMEOUT_MILLIS = 6 * 3600_000L
         private const val ALERT_TIMEOUT_MILLIS = 30_000L
         private const val MARGIN_ARGB = 0xFF70756A.toInt()

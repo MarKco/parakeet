@@ -37,6 +37,20 @@ object Notifications {
     const val CHANNEL_POST_WAKE_SUMMARY = "postwake_summary"
     private const val LEGACY_CHANNEL_POST_WAKE = "postwake"
 
+    // The notifications that come one after the other: a new one takes the older ones away when they no longer serve
+    const val ID_EXIT = 1
+    const val ID_PRE_ALARM = 10
+    const val ID_EVENING = 11
+    const val ID_POST_WAKE = 20
+    const val ID_POST_WAKE_ALERT = 21
+    const val ID_POST_WAKE_SUMMARY = 22
+
+    /** Takes the notifications [ids] off the shade (the ones that are not there are ignored). */
+    fun dismiss(context: Context, vararg ids: Int) {
+        val manager = NotificationManagerCompat.from(context)
+        ids.forEach { manager.cancel(it) }
+    }
+
     fun createChannels(context: Context) {
         val channel = NotificationChannel(
             CHANNEL_EXIT,
@@ -179,7 +193,7 @@ class ExitAlarmReceiver : BroadcastReceiver() {
     }
 
     companion object {
-        const val NOTIFICATION_ID = 1
+        const val NOTIFICATION_ID = Notifications.ID_EXIT
     }
 }
 
