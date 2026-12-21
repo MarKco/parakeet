@@ -72,7 +72,8 @@ class RoomSyncStore @Inject constructor(
                 val rows = links.filter { it.routineId == r.id }.sortedBy { it.position }
                 val members = rows.mapNotNull { taskUid[it.taskId] }
                 val inner = rows.filter { it.alongside }.mapNotNull { taskUid[it.taskId] }
-                routineRecs[r.uid] = RoutineRec(r.uid, r.name, r.color, r.exitMinute, r.daysMask, r.enabled, r.position, members, inner, r.updatedAt)
+                val days = rows.filter { it.days != RoutineTaskEntity.ALL_DAYS }.mapNotNull { row -> taskUid[row.taskId]?.let { it to row.days } }.toMap()
+                routineRecs[r.uid] = RoutineRec(r.uid, r.name, r.color, r.exitMinute, r.daysMask, r.enabled, r.position, members, inner, r.updatedAt, taskDays = days)
             }
             for (d in tombs.filter { it.kind == TombstoneEntity.ROUTINE }) {
                 val live = routineRecs[d.key]
@@ -175,16 +176,18 @@ class RoomSyncStore @Inject constructor(
                     val wantedInner = rec.alongsideUids.mapNotNull { taskId[it] }.toSet()
                     val have = local?.let { l -> links.filter { it.routineId == l.id }.sortedBy { it.position }.map { it.taskId } }.orEmpty()
                     val haveInner = local?.let { l -> links.filter { it.routineId == l.id && it.alongside }.map { it.taskId }.toSet() }.orEmpty()
+                    val wantedDays = rec.taskDays.mapNotNull { (uid, mask) -> taskId[uid]?.let { it to mask } }.toMap().filterValues { it != RoutineTaskEntity.ALL_DAYS }
+                    val haveDays = local?.let { l -> links.filter { it.routineId == l.id && it.days != RoutineTaskEntity.ALL_DAYS }.associate { it.taskId to it.days } }.orEmpty()
                     val differs = local == null || local.name != rec.name || local.color != rec.color || local.exitMinute != rec.exitMinute ||
                         local.daysMask != rec.daysMask || local.enabled != rec.enabled || local.position != rec.position ||
-                        (rec.updatedAt > local.updatedAt && (wanted != have || wantedInner != haveInner))
+                        (rec.updatedAt > local.updatedAt && (wanted != have || wantedInner != haveInner || wantedDays != haveDays))
                     if (local == null && dao.tombstones().any { it.kind == TombstoneEntity.ROUTINE && it.key == rec.uid && it.deletedAt > rec.updatedAt }) continue
                     if (differs && (local == null || rec.updatedAt >= local.updatedAt)) {
                         val e = RoutineEntity(local?.id ?: 0, rec.name, rec.color, rec.exitMinute, rec.daysMask, rec.enabled, rec.position, rec.uid, rec.updatedAt)
                         val id = dao.putRoutine(e).let { if (local != null) local.id else it }
                         if (local == null || rec.updatedAt > local.updatedAt) {
                             dao.removeRoutineTasks(id)
-                            dao.putRoutineTasks(wanted.mapIndexed { i, t -> RoutineTaskEntity(id, t, i, t in wantedInner) })
+                            dao.putRoutineTasks(wanted.mapIndexed { i, t -> RoutineTaskEntity(id, t, i, t in wantedInner, wantedDays[t] ?: RoutineTaskEntity.ALL_DAYS) })
                         }
                         localRoutines[rec.uid] = e.copy(id = id)
                         dao.deleteTombstone(TombstoneEntity.ROUTINE, rec.uid)

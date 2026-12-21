@@ -34,7 +34,11 @@ data class RoutineTaskEntity(
     val routineId: Long, val taskId: Long, @ColumnInfo(defaultValue = "0") val position: Int = 0,
     /** Done alongside the activity above it (a block): it takes no time of its own. */
     @ColumnInfo(defaultValue = "0") val alongside: Boolean = false,
-)
+    /** The weekdays the activity is done on, among those of the routine (bit 0 = Monday); 127 = every day of the routine. */
+    @ColumnInfo(defaultValue = "127") val days: Int = ALL_DAYS,
+) {
+    companion object { const val ALL_DAYS = 127 }
+}
 
 /** One-time change for one date. [kind]: SKIP, ROUTINE, CUSTOM. [taskIds]: comma separated (CUSTOM only). */
 @Entity(tableName = "day_plans")
@@ -95,9 +99,9 @@ interface PlanDao {
     suspend fun insertRoutineTasks(rows: List<RoutineTaskEntity>)
 
     @Transaction
-    suspend fun replaceRoutineTasks(routineId: Long, taskIds: List<Long>, alongside: Set<Long> = emptySet()) {
+    suspend fun replaceRoutineTasks(routineId: Long, taskIds: List<Long>, alongside: Set<Long> = emptySet(), days: Map<Long, Int> = emptyMap()) {
         clearRoutineTasks(routineId)
-        insertRoutineTasks(taskIds.mapIndexed { i, id -> RoutineTaskEntity(routineId, id, i, id in alongside) })
+        insertRoutineTasks(taskIds.mapIndexed { i, id -> RoutineTaskEntity(routineId, id, i, id in alongside, days[id] ?: RoutineTaskEntity.ALL_DAYS) })
     }
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -223,6 +227,13 @@ val MIGRATION_7_8 = object : Migration(7, 8) {
                 arrayOf<Any>(DayTaskIds.encode(grouped, flags), now, day),
             )
         }
+    }
+}
+
+/** 5.20 → 5.21: an activity of a routine can be done on some of its days only. */
+val MIGRATION_8_9 = object : Migration(8, 9) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `routine_tasks` ADD COLUMN `days` INTEGER NOT NULL DEFAULT 127")
     }
 }
 

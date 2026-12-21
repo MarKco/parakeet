@@ -245,6 +245,11 @@
     <string name="routine_name_weekend">Weekend</string>
     <string name="routine_name_n">Routine %1$d</string>
     <string name="routine_summary">Sveglia %1$s · esci %2$s</string>
+    <string name="routine_card_wake_varies">Sveglia · varia</string>
+    <string name="routine_summary_days">%1$s: %2$s</string>
+    <string name="routine_task_days">Giorni</string>
+    <string name="routine_task_days_all">Ogni giorno della routine</string>
+    <string name="routine_task_only_on">Solo %1$s</string>
     <string name="routine_activities">Attività</string>
     <string name="routine_off">Spenta</string>
     <string name="days_hint">Vuoi che suoni anche altri giorni?</string>

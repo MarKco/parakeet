@@ -259,6 +259,11 @@
     <string name="routine_name_weekend">Weekend</string>
     <string name="routine_name_n">Routine %1$d</string>
     <string name="routine_summary">Wake %1$s · leave %2$s</string>
+    <string name="routine_card_wake_varies">Wake up · varies</string>
+    <string name="routine_summary_days">%1$s: %2$s</string>
+    <string name="routine_task_days">Days</string>
+    <string name="routine_task_days_all">Every day of the routine</string>
+    <string name="routine_task_only_on">Only %1$s</string>
     <string name="routine_activities">Activities</string>
     <string name="routine_off">Off</string>
     <string name="days_hint">Ring on other days too?</string>

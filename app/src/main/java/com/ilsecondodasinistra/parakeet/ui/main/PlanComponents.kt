@@ -489,18 +489,23 @@ fun WeekdayChips(
     onToggle: (DayOfWeek) -> Unit,
     modifier: Modifier = Modifier,
     owners: Map<DayOfWeek, Color> = emptyMap(),
+    /** Only these days can be chosen (the others are faded); null = all of them. */
+    available: Set<DayOfWeek>? = null,
+    size: androidx.compose.ui.unit.Dp = 42.dp,
 ) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         DayOfWeek.entries.forEach { d ->
-            val on = d in selected
+            val usable = available == null || d in available
+            val on = d in selected && usable
             val bg by animateColorAsState(if (on) color else MaterialTheme.colorScheme.surfaceContainerHigh, label = "chip")
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
                     Modifier
-                        .size(42.dp)
+                        .size(size)
+                        .alpha(if (usable) 1f else 0.35f)
                         .clip(CircleShape)
                         .background(bg)
-                        .toggleable(value = on, role = Role.Checkbox, onValueChange = { onToggle(d) })
+                        .toggleable(value = on, enabled = usable, role = Role.Checkbox, onValueChange = { onToggle(d) })
                         .semantics { contentDescription = d.fullName() },
                     contentAlignment = Alignment.Center,
                 ) {

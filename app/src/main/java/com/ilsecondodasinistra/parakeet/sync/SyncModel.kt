@@ -32,6 +32,11 @@ data class RoutineRec(
     val alongsideUids: List<String> = emptyList(),
     val updatedAt: Long,
     val deleted: Boolean = false,
+    /**
+     * Of [taskUids], the ones done on some days of the routine only (5.21): uid → weekdays mask (bit 0 = Monday).
+     * Older versions ignore it, and drop it when they save the routine.
+     */
+    val taskDays: Map<String, Int> = emptyMap(),
 )
 
 /** A one-time change for one date (key: the epoch day). */
