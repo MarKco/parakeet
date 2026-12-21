@@ -26,6 +26,8 @@ class MorningLogger @Inject constructor(
     private val planDao: PlanDao,
     private val settings: SettingsRepository,
     private val clock: Clock,
+    // Lazy: the post-wake side uses this logger too
+    private val postWake: dagger.Lazy<PostWake>,
 ) {
     private val mutex = Mutex()
 
@@ -85,6 +87,8 @@ class MorningLogger @Inject constructor(
         val fixed = MorningRectify.apply(log, leftAtMillis, doneUids)
         if (fixed.copy(updatedAt = 0) == log.copy(updatedAt = 0)) return@withLock false
         dao.put(fixed.toEntity(row.summaryNotified, clock.millis()))
+        // A "how it went" notification still on screen told the morning as it was before it was put right
+        postWake.get().refreshSummary(epochDay)
         true
     }
 

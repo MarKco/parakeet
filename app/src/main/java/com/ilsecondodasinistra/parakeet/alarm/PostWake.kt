@@ -308,6 +308,14 @@ class PostWake @Inject constructor(
         else alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, wakeAt, pi)
     }
 
+    /** The "how it went" notification of [epochDay], if it is still on screen, says what the morning says now (it was put right). */
+    suspend fun refreshSummary(epochDay: Long) {
+        val manager = context.getSystemService(android.app.NotificationManager::class.java)
+        if (runCatching { manager.activeNotifications.none { it.id == SUMMARY_ID } }.getOrDefault(true)) return
+        val log = morningLogger.current().firstOrNull { it.epochDay == epochDay } ?: return
+        postSummary(log)
+    }
+
     /** The silent "how it went" notification after the exit. */
     private fun postSummary(log: MorningLog) {
         if (!Notifications.canPost(context)) return
