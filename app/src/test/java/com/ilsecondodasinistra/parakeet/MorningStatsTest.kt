@@ -111,7 +111,7 @@ class MorningStatsTest {
     @Test fun suggestionIdsChangeWithTheValueSoAClosedOneReturnsOnlyWhenItChanges() {
         val a = MorningStats.suggestions((1..8).map { morning(it, breakfast = 21) }, today).first()
         val sameAgain = MorningStats.suggestions((1..8).map { morning(it, breakfast = 21) }, today).first()
-        val worse = MorningStats.suggestions((1..8).map { morning(it, breakfast = 31) }, today).first()
+        val worse = MorningStats.suggestions((1..8).map { morning(it, breakfast = 29) }, today).first()
         assertEquals(a.id, sameAgain.id)
         assertNotEquals(a.id, worse.id)
     }

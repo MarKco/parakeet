@@ -132,7 +132,7 @@ object MorningStats {
         val byUid = followed.flatMap { log -> log.tasks.map { log to it } }.groupBy { it.second.uid }
         return byUid.map { (uid, rows) ->
             val latest = rows.maxByOrNull { it.first.epochDay }!!.second
-            val known = rows.filter { it.second.actualMin != null }
+            val known = rows.filter { it.second.trusted }
             val overs = known.filter { it.second.actualMin!! > it.second.plannedMin }
             val lateKnown = known.filter { it.first.late }
             TaskStat(
@@ -177,7 +177,7 @@ object MorningStats {
         // 1. An activity that goes over its time most of the time
         for ((uid, rows) in recent.flatMap { l -> l.tasks.map { l to it } }.groupBy { it.second.uid }) {
             // Only times measured from 5.14 on: before, late and bunched ticks made them up
-            val known = rows.filter { it.second.actualMin != null && it.second.timed == true }
+            val known = rows.filter { it.second.trusted && it.second.timed == true }
             if (known.size < MIN_OBSERVATIONS) continue
             val latest = rows.maxByOrNull { it.first.epochDay }!!.second
             val overs = known.count { it.second.actualMin!! > latest.plannedMin }

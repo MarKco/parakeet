@@ -27,7 +27,16 @@ data class LogTask(
     /** The head of a group (5.19): its [plannedMin] is the sum of its activities'; no suggestion is made about it. */
     val group: Boolean = false,
 ) {
+    /**
+     * [actualMin] is a duration worth averaging: a measure, and not an outlier. An activity ticked long after its time
+     * (the user did it, then opened the app to say so) has a "duration" that is the wait for the tick, so what is more
+     * than twice the planned time and more than [LATE_TICK_MINUTES] over it does not count.
+     */
+    val trusted: Boolean get() = actualMin != null && actualMin <= maxOf(plannedMin * 2, plannedMin + LATE_TICK_MINUTES)
+
     companion object {
+        /** A tick later than this after the planned end is taken as "said afterwards": its duration is not a measure. */
+        const val LATE_TICK_MINUTES = 10
         const val DONE = "DONE"
         const val SKIPPED = "SKIPPED"
         const val OPEN = "OPEN"
@@ -90,7 +99,10 @@ object MorningLogBuilder {
                 val ms = state.segments.filter { it.task.id == step.task.id && it.status != StepStatus.CURRENT && it.status != StepStatus.UPCOMING }
                     .sumOf { (it.endMillis - it.startMillis).coerceAtLeast(0) }
                 // Ticked less than a minute after it began: one of a burst of ticks, not how long it took
-                if (ms < perMinute) null else ((ms + perMinute / 2) / perMinute).toInt()
+                if (ms < perMinute) null
+                // Ticked long after its time: the user did it and told the app later, so the wait is not how long it took
+                else if (ms > (step.task.minutes + LogTask.LATE_TICK_MINUTES) * perMinute) null
+                else ((ms + perMinute / 2) / perMinute).toInt()
             } else null
             LogTask(
                 uid = uidOf(step.task.id) ?: step.task.id.toString(), name = step.task.name, plannedMin = step.task.minutes, actualMin = actual,

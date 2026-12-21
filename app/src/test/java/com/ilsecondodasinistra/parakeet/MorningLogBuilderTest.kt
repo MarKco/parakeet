@@ -156,4 +156,29 @@ class MorningLogBuilderTest {
         assertEquals(null, log.tasks[1].during)
         assertEquals(LogTask.DONE, log.tasks[1].status)
     }
+
+    @Test fun anActivityTickedLongAfterItsTimeIsNotATime() {
+        // Doccia is 15 min; ticked at 07:40 (25 min over): the user did it and told the app later
+        val log = close(at(7, 44), PostWakeEvent(1, DONE, at(7, 40)), PostWakeEvent(2, DONE, at(7, 41)), PostWakeEvent(3, DONE, at(7, 43)))!!
+        assertNull(log.tasks[0].actualMin)
+        assertEquals(LogTask.DONE, log.tasks[0].status)
+        assertEquals(false, log.tasks[0].timed)
+        // a few minutes over is a real overrun, and is kept
+        val over = close(at(7, 44), PostWakeEvent(1, DONE, at(7, 22)), PostWakeEvent(2, DONE, at(7, 40)), PostWakeEvent(3, DONE, at(7, 43)))!!
+        assertEquals(22, over.tasks[0].actualMin)
+        // the delay of the morning is the real one, either way
+        assertEquals(LogOutcome.ON_TIME, log.outcome)
+    }
+
+    @Test fun anOutlierDoesNotCountInTheAverages() {
+        val ok = LogTask("a", "A", 5, 7, LogTask.DONE, timed = true)
+        val tooLong = LogTask("a", "A", 5, 25, LogTask.DONE, timed = true)
+        val big = LogTask("b", "B", 45, 80, LogTask.DONE, timed = true)
+        val tooBig = LogTask("b", "B", 45, 100, LogTask.DONE, timed = true)
+        assertTrue(ok.trusted)
+        assertEquals(false, tooLong.trusted) // more than 2x and more than 10 min over
+        assertTrue(big.trusted) // 35 min over but under 2x
+        assertEquals(false, tooBig.trusted)
+        assertEquals(false, LogTask("c", "C", 5, null, LogTask.DONE).trusted)
+    }
 }
