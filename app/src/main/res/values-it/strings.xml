@@ -304,7 +304,7 @@
     <string name="channel_postwake_description">Cosa fare adesso, fino all\'uscita</string>
     <string name="notif_postwake_text">Esci alle %1$s</string>
     <string name="notif_postwake_all_done">Fatto tutto!</string>
-    <string name="notif_postwake_margin">Sei in anticipo di %1$d min · esci alle %2$s</string>
+    <string name="notif_postwake_margin">Hai %1$d min di margine · esci alle %2$s</string>
     <string name="postwake_title">Prima di uscire</string>
     <string name="postwake_to_exit">fino alle %1$s</string>
     <string name="postwake_done">Fatto</string>
@@ -338,12 +338,13 @@
     <string name="task_added">Aggiunta: %1$s</string>
     <string name="postwake_skip">Salta oggi</string>
     <string name="postwake_skipped">Saltata</string>
-    <string name="postwake_late_row">In ritardo di %1$s</string>
+    <string name="postwake_late_row">Oltre il previsto di %1$s</string>
     <string name="postwake_beyond_exit">Non entra prima dell\'uscita</string>
-    <string name="postwake_status_margin">Sei in anticipo di %1$d min</string>
+    <string name="postwake_status_margin">Hai %1$d min di margine</string>
     <string name="postwake_status_late">In ritardo di %1$d min</string>
     <string name="postwake_status_on_time">In orario</string>
     <string name="postwake_congrats">Complimenti, hai finito tutto e sei in anticipo!</string>
+    <string name="notif_postwake_eroding">Stai usando il margine · esci alle %1$s</string>
     <string name="notif_postwake_late">In ritardo · esci alle %1$s</string>
     <string name="cd_postwake_start">Inizia ora questa attività</string>
     <string name="cd_postwake_revive">Rimetti questa attività in lista</string>
@@ -371,7 +372,7 @@
     <string name="postwake_callout_late">Da qui sei in ritardo</string>
     <string name="notif_postwake_title_now">Ora: %1$s</string>
     <string name="notif_postwake_text_next">Poi: %1$s · esci alle %2$s</string>
-    <string name="postwake_callout_lead_gone">L\'anticipo è finito: da qui sei in ritardo</string>
+    <string name="postwake_callout_lead_gone">Il margine è finito: da qui sei in ritardo</string>
     <string name="duration_m_s">%1$d min %2$d s</string>
     <string name="duration_s">%1$d s</string>
     <string name="buffer_task_name">Tempo per gli imprevisti</string>
@@ -527,6 +528,14 @@
     <string name="review_lost_more">%1$d min in più del solito tra sveglia e Stop</string>
     <string name="review_worst">Ha pesato di più: «%1$s» (+%2$d min)</string>
     <string name="review_streak">%1$d mattine in orario di fila</string>
+    <plurals name="postwake_status_eroding">
+        <item quantity="one">Stai usando il margine: resta %1$d min</item>
+        <item quantity="other">Stai usando il margine: restano %1$d min</item>
+    </plurals>
+    <plurals name="postwake_status_margin_gained">
+        <item quantity="one">Hai %2$d min di margine, %1$d guadagnato</item>
+        <item quantity="other">Hai %2$d min di margine, %1$d guadagnati</item>
+    </plurals>
     <plurals name="postwake_block_includes">
         <item quantity="one">Comprende %1$d attività insieme</item>
         <item quantity="other">Comprende %1$d attività insieme</item>

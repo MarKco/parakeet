@@ -362,6 +362,8 @@ class PostWake @Inject constructor(
             // The system draws the live clock: down to the end of the planned time, up once the activity runs over
             val next = state.segments.firstOrNull { it.status == StepStatus.UPCOMING } // the next in time, not in the list
             val text = when {
+                // Over its time but still within the margin: not late yet, as on the screen
+                state.marginEroding -> context.getString(R.string.notif_postwake_eroding, exitTime)
                 current.overrun -> context.getString(R.string.notif_postwake_late, exitTime)
                 next != null -> context.getString(R.string.notif_postwake_text_next, next.task.name, exitTime)
                 else -> context.getString(R.string.notif_postwake_text, exitTime)

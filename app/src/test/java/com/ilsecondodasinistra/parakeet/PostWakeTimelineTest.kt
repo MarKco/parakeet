@@ -307,6 +307,7 @@ class PostWakeTimelineTest {
         val t = withCushion(at(7, 8), PostWakeEvent(1, DONE, at(7, 5)))
         assertEquals(15 * minute, t.marginMillis)
         assertEquals(10 * minute, t.gainedMillis)
+        assertEquals(10, t.gainedMinutes)
     }
 
     @Test fun withoutACushionNothingChanges() {

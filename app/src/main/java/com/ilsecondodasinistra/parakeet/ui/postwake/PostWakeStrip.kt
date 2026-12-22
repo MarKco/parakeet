@@ -110,7 +110,7 @@ private fun LiveStrip(state: TimelineState, onOpen: () -> Unit, modifier: Modifi
                             if (late) stringResource(R.string.postwake_late_row, durationText(state.nowMillis - current.plannedEndMillis))
                             else stringResource(R.string.postwake_left, durationText(current.plannedEndMillis - state.nowMillis)),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (late) LateColor else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            color = if (late) (if (state.marginEroding) ErodingColor else LateColor) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                         )
                     }
                 }

@@ -391,7 +391,7 @@ private fun CalloutBox(callout: Callout?, state: TimelineState, onDismiss: () ->
         val shape = RoundedCornerShape(16.dp)
         Text(
             when (kind) {
-                Callout.GAINED -> stringResource(R.string.postwake_callout_gained, maxOf(1, state.marginMinutes))
+                Callout.GAINED -> stringResource(R.string.postwake_callout_gained, maxOf(1, state.gainedMinutes))
                 Callout.LEAD_GONE -> stringResource(R.string.postwake_callout_lead_gone)
                 Callout.LATE -> stringResource(R.string.postwake_callout_late)
             },
@@ -409,7 +409,8 @@ private fun CalloutBox(callout: Callout?, state: TimelineState, onDismiss: () ->
 }
 
 /**
- * Ahead, on time or late, in words: the lead in grey (amber while it is being eaten), lateness in coral. A small
+ * The margin, on time or late, in words: the margin in grey (amber, and said so, while it is being eaten), lateness
+ * in coral. The number is always the whole grey arc, planned cushion included, so it is never called "ahead". A small
  * sample of the arc it talks about stands in front of the words, with the arc's colour and thickness, so the line
  * works as the legend of the ring: the thick grey arc is the lead, the thin coral one outside the ring is the delay.
  */
@@ -417,8 +418,11 @@ private fun CalloutBox(callout: Callout?, state: TimelineState, onDismiss: () ->
 private fun StatusLine(state: TimelineState, soft: Color) {
     val (text, target) = when {
         state.overflowMillis > 0 -> stringResource(R.string.postwake_status_late, state.overflowMinutes) to LateColor
-        state.marginMillis > 0 -> stringResource(R.string.postwake_status_margin, maxOf(1, state.marginMinutes)) to
-            (if (state.marginEroding) ErodingColor else soft)
+        state.marginEroding -> maxOf(1, state.marginMinutes).let { pluralStringResource(R.plurals.postwake_status_eroding, it, it) } to ErodingColor
+        // The gained part is worth saying only next to a planned cushion: without one it is the whole margin
+        state.gainedMinutes in 1 until state.marginMinutes ->
+            pluralStringResource(R.plurals.postwake_status_margin_gained, state.gainedMinutes, state.gainedMinutes, state.marginMinutes) to soft
+        state.marginMillis > 0 -> stringResource(R.string.postwake_status_margin, maxOf(1, state.marginMinutes)) to soft
         else -> stringResource(R.string.postwake_status_on_time) to soft
     }
     val color by animateColorAsState(target, tween(SLIDE_MILLIS / 2), label = "statusColor")
@@ -550,7 +554,8 @@ private fun StepRow(
                 if (detail != null) {
                     Text(
                         detail, style = MaterialTheme.typography.bodySmall,
-                        color = if (step.overrun) LateColor else ink.copy(alpha = 0.65f),
+                        // Amber while the margin covers it, coral once it is real lateness, like the line under the ring
+                        color = if (step.overrun) (if (state.marginEroding) ErodingColor else LateColor) else ink.copy(alpha = 0.65f),
                     )
                 }
                 // The head of a block lasts what the whole block takes: say so
