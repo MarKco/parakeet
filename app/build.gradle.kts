@@ -22,8 +22,8 @@ android {
         applicationId = "com.ilsecondodasinistra.parakeet"
         minSdk = 29
         targetSdk = 36
-        versionCode = 72
-        versionName = "5.22"
+        versionCode = 73
+        versionName = "5.23"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
