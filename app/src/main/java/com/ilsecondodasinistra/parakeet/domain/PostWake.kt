@@ -113,6 +113,9 @@ data class TimelineState(
     /** Rounded down: the margin is never overstated. */
     val marginMinutes: Int get() = (marginMillis / msPerMinute).toInt()
 
+    /** Rounded down, like the margin it is part of. */
+    val gainedMinutes: Int get() = (gainedMillis / msPerMinute).toInt()
+
     /** Rounded up: lateness is never understated. */
     val overflowMinutes: Int get() = ((overflowMillis + msPerMinute - 1) / msPerMinute).toInt()
 

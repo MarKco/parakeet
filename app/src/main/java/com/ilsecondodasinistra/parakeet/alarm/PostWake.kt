@@ -31,7 +31,8 @@ import com.ilsecondodasinistra.parakeet.domain.MorningSummary
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
-import com.ilsecondodasinistra.parakeet.domain.RoutineColors
+import com.ilsecondodasinistra.parakeet.domain.ErodingArgb
+import com.ilsecondodasinistra.parakeet.domain.StepColors
 import com.ilsecondodasinistra.parakeet.domain.StepState
 import com.ilsecondodasinistra.parakeet.domain.StepStatus
 import com.ilsecondodasinistra.parakeet.domain.Task
@@ -362,6 +363,8 @@ class PostWake @Inject constructor(
             // The system draws the live clock: down to the end of the planned time, up once the activity runs over
             val next = state.segments.firstOrNull { it.status == StepStatus.UPCOMING } // the next in time, not in the list
             val text = when {
+                // Over its time but still within the margin: not late yet, as on the screen
+                state.marginEroding -> context.getString(R.string.notif_postwake_eroding, exitTime)
                 current.overrun -> context.getString(R.string.notif_postwake_late, exitTime)
                 next != null -> context.getString(R.string.notif_postwake_text_next, next.task.name, exitTime)
                 else -> context.getString(R.string.notif_postwake_text, exitTime)
@@ -370,7 +373,7 @@ class PostWake @Inject constructor(
             val pendingInner = state.steps.count { it.innerOf == current.task.id && it.status == StepStatus.UPCOMING }
             val withInner = if (pendingInner > 0) " (+$pendingInner)" else ""
             // The accent (small icon, buttons) is the colour of this activity's arc: the same colour on the bar
-            builder.setColor(RoutineColors[current.colorIndex % RoutineColors.size])
+            builder.setColor(StepColors[current.colorIndex % StepColors.size])
                 .setContentTitle(boldTitle(context.getString(R.string.notif_postwake_title_now, current.task.name + withInner)))
                 .setContentText(text)
                 .setShowWhen(true).setWhen(current.plannedEndMillis).setUsesChronometer(true).setChronometerCountDown(!current.overrun)
@@ -434,17 +437,17 @@ class PostWake @Inject constructor(
         for (s in state.segments) {
             val length = ((clamp(s.endMillis) - clamp(s.startMillis)) / 1000).toInt()
             if (length <= 0) continue
-            style.addProgressSegment(Notification.ProgressStyle.Segment(length).setColor(RoutineColors[s.colorIndex % RoutineColors.size]))
+            style.addProgressSegment(Notification.ProgressStyle.Segment(length).setColor(StepColors[s.colorIndex % StepColors.size]))
             total += length
         }
         val lastEnd = state.segments.lastOrNull()?.endMillis ?: state.wakeAtMillis
         val margin = ((state.exitAtMillis - clamp(lastEnd)) / 1000).toInt()
         if (margin > 0) {
-            style.addProgressSegment(Notification.ProgressStyle.Segment(margin).setColor(MARGIN_ARGB))
+            style.addProgressSegment(Notification.ProgressStyle.Segment(margin).setColor(if (state.marginEroding) ErodingArgb else MARGIN_ARGB))
             total += margin
         }
         if (total <= 0) return null
-        state.current?.let { style.setProgressTrackerIcon(trackerIcon(RoutineColors[it.colorIndex % RoutineColors.size])) }
+        state.current?.let { style.setProgressTrackerIcon(trackerIcon(StepColors[it.colorIndex % StepColors.size])) }
         return style.setProgress(((state.nowMillis - state.wakeAtMillis) / 1000).toInt().coerceIn(0, total))
     }
 

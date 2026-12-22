@@ -89,6 +89,8 @@ fun TaskDialog(
     onDelete: (() -> Unit)?,
     onDismiss: () -> Unit,
     onSaveAndContinue: ((String, Int) -> Unit)? = null,
+    /** More settings under the fields (the routine editor puts the days of the activity here). */
+    extra: (@Composable () -> Unit)? = null,
 ) {
     var name by rememberSaveable { mutableStateOf(task?.name.orEmpty()) }
     var minutes by rememberSaveable { mutableStateOf(task?.minutes?.toString() ?: "10") }
@@ -129,6 +131,7 @@ fun TaskDialog(
                         FilterChip(selected = minutes == d.toString(), onClick = { minutes = d.toString() }, label = { Text("$d") }, modifier = Modifier.heightIn(min = 40.dp))
                     }
                 }
+                extra?.invoke()
                 lastAdded?.let {
                     Text(stringResource(R.string.task_added, it), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.primary)
                 }

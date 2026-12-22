@@ -1,5 +1,9 @@
 package com.ilsecondodasinistra.parakeet.ui.routines
 
+import androidx.compose.material.icons.outlined.Event
+import com.ilsecondodasinistra.parakeet.data.toDays
+import com.ilsecondodasinistra.parakeet.data.toMask
+import com.ilsecondodasinistra.parakeet.domain.RoutineDays
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -179,7 +183,8 @@ fun RoutinesScreen(state: MainUiState, viewModel: MainViewModel, onBack: () -> U
                 items(state.routines, key = { it.id }) { r ->
                     RoutineCard(
                         routine = r,
-                        totalMinutes = TaskOrder.minutes(r.taskIds, r.alongside, state.tasks),
+                        totalMinutes = RoutineDays.usualTotal(r, state.tasks),
+                        varies = RoutineDays.totals(r, state.tasks).values.distinct().size > 1,
                         onClick = { onEdit(r.id) },
                         onToggle = { on ->
                             // Switching on over days another routine that is on covers: explain instead of doing it
@@ -203,6 +208,7 @@ fun RoutinesScreen(state: MainUiState, viewModel: MainViewModel, onBack: () -> U
 private fun RoutineCard(
     routine: Routine,
     totalMinutes: Int,
+    varies: Boolean,
     onClick: () -> Unit,
     onToggle: (Boolean) -> Unit,
     onDuplicate: () -> Unit,
@@ -240,7 +246,7 @@ private fun RoutineCard(
                 // What the two times are: the alarm, then the time you leave
                 Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.padding(top = 4.dp)) {
                     Column {
-                        Text(stringResource(R.string.routine_card_wake), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(stringResource(if (varies) R.string.routine_card_wake_varies else R.string.routine_card_wake), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         LcdText(wake.lcd(), 30.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
                     Text(
@@ -339,6 +345,10 @@ fun RoutineEditorScreen(
     var taskIds by rememberSaveable { mutableStateOf(existing?.taskIds ?: template?.taskIds ?: emptyList()) }
     // Activities done alongside the one above them (blocks); cleaned against the order on use
     var alongsideIds by rememberSaveable { mutableStateOf((existing ?: template)?.alongside?.toList() ?: emptyList()) }
+    // Activities done on some days only: "id:mask" (bit 0 = Monday)
+    var taskDaysRaw by rememberSaveable {
+        mutableStateOf((existing ?: template)?.taskDays?.map { (id, d) -> "$id:${d.toMask()}" } ?: emptyList())
+    }
     var enabled by rememberSaveable { mutableStateOf(existing?.enabled ?: true) }
     var pickTime by rememberSaveable { mutableStateOf(false) }
     var addTask by rememberSaveable { mutableStateOf(false) }
@@ -355,6 +365,10 @@ fun RoutineEditorScreen(
     LaunchedEffect(Unit) { if (existing == null) color = viewModel.nextRoutineColor() }
 
     val daySet = days.map { DayOfWeek.of(it) }.toSet()
+    val taskDays: Map<Long, Set<DayOfWeek>> = taskDaysRaw.mapNotNull { raw ->
+        val (id, mask) = raw.split(':').let { it.getOrNull(0)?.toLongOrNull() to it.getOrNull(1)?.toIntOrNull() }
+        if (id == null || mask == null) null else id to mask.toDays()
+    }.toMap()
     val exitTime = LocalTime.ofSecondOfDay(exit.toLong())
     val edits = editsRaw.mapNotNull(::parseEdit)
     val editById = edits.associateBy { it.taskId }
@@ -412,7 +426,16 @@ fun RoutineEditorScreen(
         days = daySet,
         enabled = enabled,
         position = existing?.position ?: 0,
+        taskDays = taskDays,
     )
+
+    /** What the routine is on screen, for the days of each activity and the wake-up of each day. */
+    val draft = buildRoutine()
+    val totalsByDay = RoutineDays.totals(draft, state.tasks)
+
+    fun setTaskDays(id: Long, chosen: Set<DayOfWeek>?) {
+        taskDaysRaw = RoutineDays.withDays(draft, id, chosen).taskDays.map { (k, d) -> "$k:${d.toMask()}" }
+    }
 
     fun save() {
         viewModel.saveRoutine(buildRoutine(), forDate, edits, disabledOthers)
@@ -538,13 +561,30 @@ fun RoutineEditorScreen(
                         Text(stringResource(R.string.exit_at), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
                         LcdText(exitTime.lcd(), 34.sp, color = MaterialTheme.colorScheme.onSurface)
                     }
-                    Text(
-                        stringResource(R.string.routine_summary, exitTime.minusMinutes(total.toLong()).lcd(), exitTime.lcd()) +
-                            " · " + formatDuration(total),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = 44.dp),
-                    )
+                    // Activities of some days only: the wake-up of each set of days that share it
+                    val byTotal = totalsByDay.entries.groupBy({ it.value }, { it.key })
+                    if (byTotal.size <= 1) {
+                        val t = byTotal.keys.firstOrNull() ?: total
+                        Text(
+                            stringResource(R.string.routine_summary, exitTime.minusMinutes(t.toLong()).lcd(), exitTime.lcd()) +
+                                " · " + formatDuration(t),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(start = 44.dp),
+                        )
+                    } else {
+                        byTotal.entries.sortedBy { it.value.min() }.forEach { (t, ds) ->
+                            Text(
+                                stringResource(
+                                    R.string.routine_summary_days, ds.toSet().shortList(),
+                                    stringResource(R.string.routine_summary, exitTime.minusMinutes(t.toLong()).lcd(), exitTime.lcd()) + " · " + formatDuration(t),
+                                ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = 44.dp),
+                            )
+                        }
+                    }
                 }
                 item { Label(R.string.routine_activities) }
                 if (routineTasks.isEmpty()) {
@@ -622,6 +662,7 @@ fun RoutineEditorScreen(
                                 group = task.group,
                                 blockTotal = blockTotals[task.id],
                                 blockSum = blockSums[task.id],
+                                onlyOn = RoutineDays.shownDays(draft, task.id)?.shortList(),
                                 indent = if (isInner) 28.dp else if (inBlock) 12.dp else 0.dp,
                                 onMove = { delta ->
                                     val i = ordered.indexOf(task.id)
@@ -718,11 +759,45 @@ fun RoutineEditorScreen(
         }
     }
     state.tasks.firstOrNull { it.id == editingId }?.let { base ->
+        // The days of this activity in this routine: every day of the routine, or some of them only
+        val routineDays = daySet.ifEmpty { DayOfWeek.entries.toSet() }
+        var picked by rememberSaveable(base.id) {
+            mutableStateOf((RoutineDays.shownDays(draft, base.id) ?: routineDays).map { it.value })
+        }
+        val pickedSet = picked.map { DayOfWeek.of(it) }.toSet()
         TaskDialog(
             task = base.withEdit(),
-            onSave = { n, m -> editingId = null; requestEdit(base, n, m) },
+            onSave = { n, m ->
+                editingId = null
+                setTaskDays(base.id, pickedSet.takeIf { it != routineDays })
+                requestEdit(base, n, m)
+            },
             onDelete = null,
             onDismiss = { editingId = null },
+            extra = if (base.buffer) null else {
+                {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(stringResource(R.string.routine_task_days), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                        WeekdayChips(
+                            selected = pickedSet,
+                            color = Color(color),
+                            available = routineDays,
+                            size = 32.dp,
+                            onToggle = { d ->
+                                // at least one day: an activity done on no day is simply taken out of the routine
+                                val next = if (d.value in picked) picked - d.value else picked + d.value
+                                if (next.isNotEmpty()) picked = next
+                            },
+                        )
+                        Text(
+                            if (pickedSet == routineDays) stringResource(R.string.routine_task_days_all)
+                            else stringResource(R.string.routine_task_only_on, pickedSet.shortList()),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            },
         )
     }
     pendingRaw?.let(::parseEdit)?.let { pending ->
@@ -817,6 +892,8 @@ private fun RoutineTaskRow(
     alongside: Boolean = false, group: Boolean = false, indent: androidx.compose.ui.unit.Dp = 0.dp,
     /** For the head of a block: what the whole block takes, and the sum that makes it ("25 + 5 + 10"). */
     blockTotal: Int? = null, blockSum: String? = null,
+    /** Done on these days of the routine only ("mer, ven"); null = every day. */
+    onlyOn: String? = null,
 ) {
     val up = stringResource(R.string.reorder_move_up)
     val down = stringResource(R.string.reorder_move_down)
@@ -855,6 +932,16 @@ private fun RoutineTaskRow(
                     task.name, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (group) androidx.compose.ui.text.font.FontWeight.Bold else null,
                 )
+                if (onlyOn != null) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Event, contentDescription = null, tint = color, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            stringResource(R.string.routine_task_only_on, onlyOn), style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 if (blockSum != null) {
                     // The count is shown: the head takes the time of all the activities done together with it
                     Text(blockSum, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)

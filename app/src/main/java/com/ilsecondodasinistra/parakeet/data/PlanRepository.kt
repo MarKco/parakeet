@@ -3,6 +3,7 @@ package com.ilsecondodasinistra.parakeet.data
 import com.ilsecondodasinistra.parakeet.domain.DayPlan
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.domain.RoutineColors
+import com.ilsecondodasinistra.parakeet.domain.RoutineDays
 import com.ilsecondodasinistra.parakeet.domain.TaskOrder
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
@@ -35,11 +36,13 @@ class PlanRepository @Inject constructor(
     val routines: Flow<List<Routine>> = combine(dao.observeRoutines(), dao.observeRoutineTasks()) { list, links ->
         val byRoutine = links.groupBy({ it.routineId }, { it.taskId })
         val innerOf = links.filter { it.alongside }.groupBy({ it.routineId }, { it.taskId })
+        val daysOf = links.filter { it.days != RoutineTaskEntity.ALL_DAYS }.groupBy { it.routineId }
         list.map { e ->
             Routine(
                 id = e.id, name = e.name, color = e.color, exitTime = e.exitMinute.toTime(),
                 taskIds = byRoutine[e.id].orEmpty().distinct(), days = e.daysMask.toDays(),
                 enabled = e.enabled, position = e.position, alongside = innerOf[e.id].orEmpty().toSet(),
+                taskDays = daysOf[e.id].orEmpty().associate { it.taskId to it.days.toDays() },
             )
         }
     }
@@ -62,14 +65,16 @@ class PlanRepository @Inject constructor(
         // A group left with fewer than two activities is dissolved: its one activity is a free row again
         val catalog = tasks.tasks.first()
         val (ids, inner, gone) = TaskOrder.settleGroups(routine.taskIds, routine.alongside, catalog)
-        val routine = routine.copy(taskIds = ids, alongside = TaskOrder.cleanAlongside(ids, inner, catalog))
+        val settled = routine.copy(taskIds = ids, alongside = TaskOrder.cleanAlongside(ids, inner, catalog))
+        // A limit that leaves none of the routine's days goes: the activity is done every day again
+        val routine = settled.copy(taskDays = RoutineDays.limits(settled))
         val id = if (routine.id == 0L) {
             dao.insertRoutine(routine.toEntity().copy(id = 0, position = dao.nextRoutinePosition(), uid = newUid(), updatedAt = stamp))
         } else {
             val old = dao.routineById(routine.id)
             dao.updateRoutine(routine.toEntity().copy(uid = old?.uid ?: newUid(), updatedAt = stamp)); routine.id
         }
-        dao.replaceRoutineTasks(id, routine.taskIds, routine.alongside)
+        dao.replaceRoutineTasks(id, routine.taskIds, routine.alongside, routine.taskDays.mapValues { it.value.toMask() })
         if (routine.days.isNotEmpty()) setDays(id, routine.days, stamp)
         gone.forEach { tasks.delete(it) }
         dropUnusedGroups()

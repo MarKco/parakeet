@@ -28,6 +28,7 @@ import com.ilsecondodasinistra.parakeet.domain.DaySchedule
 import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningStats
 import com.ilsecondodasinistra.parakeet.domain.Routine
+import com.ilsecondodasinistra.parakeet.domain.RoutineDays
 import com.ilsecondodasinistra.parakeet.domain.Suggestion
 import com.ilsecondodasinistra.parakeet.domain.Task
 import com.ilsecondodasinistra.parakeet.domain.TaskOrder
@@ -186,7 +187,7 @@ class MainViewModel @Inject constructor(
         val simple = s.planMode == PlanMode.SIMPLE
         val next = AlarmPlanner.next(
             now,
-            if (simple) d.routines.map { it.copy(days = emptySet(), alongside = emptySet()) } else d.routines,
+            if (simple) d.routines.map { it.copy(days = emptySet(), alongside = emptySet(), taskDays = emptyMap()) } else d.routines,
             d.overrides, d.tasks,
             if (simple) null else paused,
             if (simple) null else lastRung,
@@ -272,6 +273,8 @@ class MainViewModel @Inject constructor(
             else -> null
         } ?: weekly ?: owner
         val custom = override as? DayPlan.Custom
+        // The routine's activities of that weekday (some are done on other days only)
+        val (ids, inner) = custom?.let { it.taskIds to it.alongside } ?: routine?.let { RoutineDays.forDay(it, date.dayOfWeek, d.tasks) } ?: (emptyList<Long>() to emptySet())
         return DayUi(
             date = date,
             schedule = schedule,
@@ -279,10 +282,8 @@ class MainViewModel @Inject constructor(
             override = override,
             routine = routine,
             exitTime = custom?.exitTime ?: routine?.exitTime,
-            taskIds = TaskOrder.normalize(custom?.taskIds ?: routine?.taskIds.orEmpty(), d.tasks),
-            alongside = TaskOrder.cleanAlongside(
-                TaskOrder.normalize(custom?.taskIds ?: routine?.taskIds.orEmpty(), d.tasks), custom?.alongside ?: routine?.alongside.orEmpty(), d.tasks,
-            ),
+            taskIds = TaskOrder.normalize(ids, d.tasks),
+            alongside = TaskOrder.cleanAlongside(TaskOrder.normalize(ids, d.tasks), inner, d.tasks),
             paused = paused != null && !date.isAfter(paused),
             // a day before today has rung, whatever today's plan says about it
             rung = date.isBefore(now.toLocalDate()) || (lastRung != null && !date.isAfter(lastRung)) || (schedule.wakeAt != null && !schedule.wakeAt.isAfter(now)),
@@ -378,7 +379,7 @@ class MainViewModel @Inject constructor(
         val day = state.value.day ?: return@launch
         val routine = day.routine ?: return@launch
         val exit = day.exitTime ?: return@launch
-        plan.saveRoutine(routine.copy(exitTime = exit, taskIds = day.taskIds, alongside = day.alongside))
+        plan.saveRoutine(RoutineDays.merged(routine, day.date.dayOfWeek, day.taskIds, day.alongside, state.value.tasks).copy(exitTime = exit))
         if (day.weekly?.id == routine.id) plan.clearDayPlan(day.date) else plan.setDayPlan(DayPlan.UseRoutine(day.date, routine.id))
         afterChange()
     }
@@ -387,9 +388,10 @@ class MainViewModel @Inject constructor(
         val routine = day.routine
         val catalog = state.value.tasks
         val inner = TaskOrder.cleanAlongside(TaskOrder.normalize(taskIds, catalog), alongside, catalog)
-        // The same activities in the same order (and blocks): not a change of the day (the order counts)
-        if (routine != null && routine.exitTime == exit && TaskOrder.normalize(routine.taskIds, catalog) == TaskOrder.normalize(taskIds, catalog) &&
-            TaskOrder.cleanAlongside(TaskOrder.normalize(routine.taskIds, catalog), routine.alongside, catalog) == inner
+        // The same activities in the same order (and blocks) as the routine on that weekday: not a change of the day (the order counts)
+        val usual = routine?.let { RoutineDays.forDay(it, day.date.dayOfWeek, catalog) }
+        if (routine != null && usual != null && routine.exitTime == exit && TaskOrder.normalize(usual.first, catalog) == TaskOrder.normalize(taskIds, catalog) &&
+            TaskOrder.cleanAlongside(TaskOrder.normalize(usual.first, catalog), usual.second, catalog) == inner
         ) {
             if (day.weekly?.id == routine.id) plan.clearDayPlan(day.date) else plan.setDayPlan(DayPlan.UseRoutine(day.date, routine.id))
         } else {
@@ -448,7 +450,9 @@ class MainViewModel @Inject constructor(
         val ids = TaskOrder.normalize(order, state.value.tasks)
         val routine = day.routine
         if (allDays && routine != null && !day.modified) {
-            plan.saveRoutine(routine.copy(taskIds = ids, alongside = TaskOrder.cleanAlongside(ids, routine.alongside, state.value.tasks)))
+            // the activities of other days keep their place
+            val inner = TaskOrder.cleanAlongside(ids, day.alongside, state.value.tasks)
+            plan.saveRoutine(RoutineDays.merged(routine, day.date.dayOfWeek, ids, inner, state.value.tasks))
             afterChange()
         } else {
             applyDay(day, day.exitTime ?: return@launch, ids)
@@ -510,6 +514,7 @@ class MainViewModel @Inject constructor(
         state.value.routines.filter { it.id in disable }.forEach { plan.setEnabled(it, false) }
         var taskIds = routine.taskIds
         var inner = routine.alongside
+        var taskDays = routine.taskDays
         edits.forEach { e ->
             val task = state.value.tasks.firstOrNull { it.id == e.taskId } ?: return@forEach
             if (e.onlyHere) {
@@ -518,12 +523,13 @@ class MainViewModel @Inject constructor(
                     val copy = tasks.add(e.name, e.minutes, buffer = task.buffer)
                     taskIds = taskIds.map { if (it == e.taskId) copy else it }
                     inner = inner.map { if (it == e.taskId) copy else it }.toSet()
+                    taskDays = taskDays.mapKeys { (k, _) -> if (k == e.taskId) copy else k }
                 }
             } else {
                 tasks.update(task.copy(name = e.name, minutes = e.minutes))
             }
         }
-        val toSave = routine.copy(taskIds = taskIds, alongside = inner)
+        val toSave = routine.copy(taskIds = taskIds, alongside = inner, taskDays = taskDays)
         val id = plan.saveRoutine(toSave)
         // One-time "use this routine" plans on days it now covers every week are redundant
         if (routine.enabled) {
@@ -549,6 +555,7 @@ class MainViewModel @Inject constructor(
         val copy = routine.copy(
             id = 0,
             taskIds = routine.taskIds.map { headCopies[it] ?: it },
+            taskDays = routine.taskDays.mapKeys { (k, _) -> headCopies[k] ?: k },
             name = context.getString(R.string.routine_copy_name, routine.name),
             color = plan.nextColor(),
             days = emptySet(),

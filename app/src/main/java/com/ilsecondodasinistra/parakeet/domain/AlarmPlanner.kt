@@ -15,6 +15,25 @@ val RoutineColors: List<Int> = listOf(
     0xFF2DB8A0.toInt(), // teal
 )
 
+/** Status, not decoration: the margin is being used. Never the colour of an activity. */
+val ErodingArgb: Int = RoutineColors[1] // amber
+
+/** Status, not decoration: late. Never the colour of an activity. */
+val LateArgb: Int = RoutineColors[3] // coral
+
+/**
+ * Colours of the activities in the guide after the alarm (ARGB), in rotation. The routine palette without amber and
+ * coral, which there mean "margin in use" and "late"; in an order that keeps similar hues apart.
+ */
+val StepColors: List<Int> = listOf(
+    0xFFA9C607.toInt(), // lime
+    0xFF4FB3E8.toInt(), // sky
+    0xFFDB6BB8.toInt(), // pink
+    0xFF5573E6.toInt(), // blue
+    0xFF2DB8A0.toInt(), // teal
+    0xFFA58BE8.toInt(), // lavender
+)
+
 /**
  * A weekly template: exit time + chosen activities, valid on [days].
  * A weekday belongs to at most one routine (enforced when saving).
@@ -30,6 +49,11 @@ data class Routine(
     val position: Int = 0,
     /** Activities done alongside the one above them (blocks): they take no time of their own. */
     val alongside: Set<Long> = emptySet(),
+    /**
+     * Activities done on some days of the routine only (5.21): the weekdays they are done on. An activity that is not
+     * here is done every day of the routine. See [RoutineDays].
+     */
+    val taskDays: Map<Long, Set<DayOfWeek>> = emptyMap(),
 )
 
 /** One-time change for a single date: editing a day IS the override. */
@@ -86,13 +110,13 @@ object AlarmPlanner {
         return when (override) {
             is DayPlan.Skip -> DaySchedule(date, weekly, null, null, 0, oneTime = true, skipped = true)
             is DayPlan.UseRoutine -> routines.firstOrNull { it.id == override.routineId }
-                ?.let { build(date, it, it.exitTime, it.taskIds, it.alongside, minutesOf(it.taskIds, it.alongside), oneTime = true) }
+                ?.let { r -> RoutineDays.forDay(r, date.dayOfWeek, tasks).let { (ids, inner) -> build(date, r, r.exitTime, ids, inner, minutesOf(ids, inner), oneTime = true) } }
                 ?: DaySchedule(date, null, null, null, 0, oneTime = true, skipped = false)
             is DayPlan.Custom -> build(
                 date, routines.firstOrNull { it.id == override.routineId },
                 override.exitTime, override.taskIds, override.alongside, minutesOf(override.taskIds, override.alongside), oneTime = true,
             )
-            null -> weekly?.let { build(date, it, it.exitTime, it.taskIds, it.alongside, minutesOf(it.taskIds, it.alongside), oneTime = false) }
+            null -> weekly?.let { r -> RoutineDays.forDay(r, date.dayOfWeek, tasks).let { (ids, inner) -> build(date, r, r.exitTime, ids, inner, minutesOf(ids, inner), oneTime = false) } }
                 ?: DaySchedule(date, null, null, null, 0, oneTime = false, skipped = false)
         }
     }
