@@ -69,8 +69,6 @@ import androidx.compose.material.icons.outlined.PauseCircle
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -80,7 +78,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SelectableDates
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -92,7 +89,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import sh.calvin.reorderable.rememberReorderableLazyListState
@@ -186,7 +182,16 @@ fun MainScreen(
     // The morning being put right (epoch day), if the sheet is open
     var rectifyDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var showRoutineSheet by rememberSaveable { mutableStateOf(false) }
+    // The pause dialog: for a new one (null) or for the one starting on [pauseEditDay]; [pauseFromDay] = first day already chosen
     var showPause by rememberSaveable { mutableStateOf(false) }
+    var pauseEditDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var pauseFromDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showPauses by rememberSaveable { mutableStateOf(false) }
+    val openPause = { editing: com.ilsecondodasinistra.parakeet.domain.Pause?, from: LocalDate? ->
+        pauseEditDay = editing?.start?.toEpochDay()
+        pauseFromDay = from?.toEpochDay()
+        showPause = true
+    }
     var showMenu by remember { mutableStateOf(false) }
     var editingTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
     var iconTrigger by remember { mutableIntStateOf(0) }
@@ -298,7 +303,7 @@ fun MainScreen(
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.menu_pause)) },
                                     leadingIcon = { Icon(Icons.Outlined.PauseCircle, contentDescription = null) },
-                                    onClick = { showMenu = false; showPause = true },
+                                    onClick = { showMenu = false; if (state.pauses.isEmpty()) openPause(null, null) else showPauses = true },
                                 )
                             }
                             DropdownMenuItem(
@@ -435,12 +440,12 @@ fun MainScreen(
         val overview: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PostWakeStrip(onOpen = openPostWake)
-                NextAlarmPanel(state, onResume = viewModel::resume)
+                NextAlarmPanel(state, onResume = { viewModel.removePause(it) }, onEditPause = { openPause(it, null) })
                 DateRibbon(
                     days = state.ribbon,
                     selected = day?.date,
                     today = state.now.toLocalDate(),
-                    pausedUntil = state.pausedUntil,
+                    pauses = state.pauses,
                     lastRung = state.lastRungDay,
                     now = state.now,
                     onSelect = viewModel::selectDate,
@@ -480,7 +485,10 @@ fun MainScreen(
         val dayItems: LazyListScope.() -> Unit = {
             if (day != null) {
                 item(key = "dayHeader") {
-                    DayHeader(day, onToggle = viewModel::setDayOn, onPickRoutine = { showRoutineSheet = true })
+                    DayHeader(
+                        day, onToggle = viewModel::setDayOn, onPickRoutine = { showRoutineSheet = true },
+                        onPause = if (state.alarmMode == AlarmMode.INTERNAL) ({ openPause(day.pause, day.date) }) else null,
+                    )
                 }
                 // A day that already rang cannot change any more: how it went, from the history, takes the place of the plan
                 val today = state.now.toLocalDate()
@@ -659,7 +667,24 @@ fun MainScreen(
             },
         )
     }
-    if (showPause) PauseDialog(today = state.now.toLocalDate(), onPause = { viewModel.pauseUntil(it); showPause = false }, onDismiss = { showPause = false })
+    if (showPause) {
+        val editing = pauseEditDay?.let { d -> state.pauses.firstOrNull { it.start.toEpochDay() == d } }
+        PauseDialog(
+            today = state.now.toLocalDate(), from = pauseFromDay?.let(LocalDate::ofEpochDay), editing = editing,
+            preview = { start, end -> viewModel.previewPause(start, end, editing) },
+            onSave = { start, end -> viewModel.savePause(start, end, editing); showPause = false },
+            onDismiss = { showPause = false },
+        )
+    }
+    if (showPauses) {
+        PausesSheet(
+            state.pauses, state.now.toLocalDate(),
+            onEdit = { showPauses = false; openPause(it, null) },
+            onDelete = { viewModel.removePause(it); if (state.pauses.size <= 1) showPauses = false },
+            onAdd = { showPauses = false; openPause(null, null) },
+            onDismiss = { showPauses = false },
+        )
+    }
     if (state.showAlarmIntro) {
         // "Use the Parakeet alarm" first asks for notifications: without them it stays on the Clock app
         val introLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -684,35 +709,6 @@ private fun nextMessage(context: Context, next: DaySchedule?): String {
         else -> context.getString(R.string.countdown_dh, minutes / (24 * 60), (minutes / 60) % 24)
     }
     return context.getString(R.string.snack_next, wake.toLocalDate().shortLabel(), wake.lcd(), inText)
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun PauseDialog(today: LocalDate, onPause: (LocalDate) -> Unit, onDismiss: () -> Unit) {
-    val todayUtc = today.atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli()
-    val pickerState = rememberDatePickerState(
-        initialSelectedDateMillis = today.plusDays(7).atStartOfDay().toInstant(ZoneOffset.UTC).toEpochMilli(),
-        selectableDates = object : SelectableDates {
-            override fun isSelectableDate(utcTimeMillis: Long) = utcTimeMillis >= todayUtc
-        },
-    )
-    DatePickerDialog(
-        onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(
-                enabled = pickerState.selectedDateMillis != null,
-                onClick = {
-                    pickerState.selectedDateMillis?.let { onPause(Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()) }
-                },
-            ) { Text(stringResource(R.string.ok)) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
-    ) {
-        DatePicker(
-            state = pickerState,
-            title = { Text(stringResource(R.string.pause_title), modifier = Modifier.padding(start = 24.dp, end = 12.dp, top = 16.dp)) },
-        )
-    }
 }
 
 /** Flat row: icon, label, value pushed to the end. */

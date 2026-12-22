@@ -8,8 +8,8 @@ una cartella condivisa (Syncthing-Fork o qualsiasi provider SAF), ogni dispositi
   In modo semplice le attività spuntate e l'uscita vivono nella *prima routine*, quindi viaggiano con le routine.
   **Gruppi** (5.19, Room v8): la testata di un gruppo è un'attività con `group: true` (e 0 minuti) dentro la routine; le attività del gruppo sono quelle dopo di lei con `alongsideUids`. Le versioni precedenti la mostrano come un'attività da 0 minuti. La migrazione 7→8 dà una testata nuova a ogni blocco esistente (la vecchia testata diventa la prima attività del gruppo); due telefoni che migrano da soli producono testate con uid diversi, vince la routine modificata per ultima.
   **L'ordine** delle attività è della routine (e del piano del giorno): `taskUids` e `taskIds` viaggiano nell'ordine scelto (5.5, Room v5: colonna `position` in `routine_tasks`); un file senza ordine (5.3/5.4) si legge nell'ordine del catalogo. L'imprevisto sta sempre in fondo.
-- **Impostazioni condivise** (`SharedSettings`): modo piano, testo dell'uscita, vibrazione, snooze, sfida (+ operazioni, scosse, QR), promemoria (prima, sera), «Dopo la sveglia» (4 interruttori).
-- Restano **del telefono**: suoneria (l'indirizzo è locale), modo sveglia Orologio/in-app, notifica d'uscita, `tasks.checked`, uscita semplice (`settings.exitTime`), pausa, sveglia armata, sessione e contatori di «Dopo la sveglia», suggerimenti chiusi, cartella/nome/id del sync.
+- **Impostazioni condivise** (`SharedSettings`): modo piano, testo dell'uscita, vibrazione, snooze, sfida (+ operazioni, scosse, QR), promemoria (prima, sera), pause (5.23, chiave `pauses`: l'elenco intero è una voce sola, vince l'ultima modifica), «Dopo la sveglia» (4 interruttori).
+- Restano **del telefono**: suoneria (l'indirizzo è locale), modo sveglia Orologio/in-app, notifica d'uscita, `tasks.checked`, uscita semplice (`settings.exitTime`), sveglia armata, sessione e contatori di «Dopo la sveglia», suggerimenti chiusi, cartella/nome/id del sync.
   Le impostazioni del telefono stanno in un blocco `device` del proprio file: nessuno lo unisce, serve solo a «È questo dispositivo».
 
 ## File

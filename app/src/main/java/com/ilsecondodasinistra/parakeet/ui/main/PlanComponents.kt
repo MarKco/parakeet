@@ -35,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -76,6 +77,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ilsecondodasinistra.parakeet.R
 import com.ilsecondodasinistra.parakeet.domain.DaySchedule
+import com.ilsecondodasinistra.parakeet.domain.Pause
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.ui.LcdText
 import com.ilsecondodasinistra.parakeet.ui.lcd
@@ -149,9 +151,10 @@ fun LcdPanel(modifier: Modifier = Modifier, content: @Composable androidx.compos
 }
 
 @Composable
-fun NextAlarmPanel(state: MainUiState, onResume: () -> Unit, modifier: Modifier = Modifier) {
+fun NextAlarmPanel(state: MainUiState, onResume: (Pause) -> Unit, onEditPause: (Pause) -> Unit, modifier: Modifier = Modifier) {
     val next = state.next
-    val paused = state.pausedUntil
+    val today = state.now.toLocalDate()
+    val pause = state.pauses.firstOrNull()
     LcdPanel(modifier) {
         Text(
             stringResource(R.string.next_alarm_label).uppercase(),
@@ -190,15 +193,18 @@ fun NextAlarmPanel(state: MainUiState, onResume: () -> Unit, modifier: Modifier 
         } else {
             Text(stringResource(R.string.no_alarm), style = MaterialTheme.typography.titleMedium, color = ParakeetLime.copy(alpha = 0.8f))
         }
-        if (paused != null) {
+        // The pause that is on, or the next one planned
+        if (pause != null) {
+            val on = !pause.start.isAfter(today)
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    "${stringResource(R.string.paused_label).uppercase()} · ${stringResource(R.string.paused_until, paused.shortLabel())}",
+                    "${stringResource(if (on) R.string.paused_label else R.string.pause_label).uppercase()} · ${pauseLabel(pause, today)}",
                     style = OverlineStyle,
                     color = Color(0xFFF2A516),
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-                TextButton(onClick = onResume, modifier = Modifier.heightIn(min = 40.dp)) {
-                    Text(stringResource(R.string.resume), color = ParakeetLime)
+                TextButton(onClick = { if (on) onResume(pause) else onEditPause(pause) }, modifier = Modifier.heightIn(min = 40.dp)) {
+                    Text(stringResource(if (on) R.string.resume else R.string.pause_edit), color = ParakeetLime)
                 }
             }
         }
@@ -212,7 +218,7 @@ fun DateRibbon(
     days: List<DaySchedule>,
     selected: LocalDate?,
     today: LocalDate,
-    pausedUntil: LocalDate?,
+    pauses: List<Pause>,
     lastRung: LocalDate?,
     now: LocalDateTime,
     onSelect: (LocalDate) -> Unit,
@@ -237,7 +243,7 @@ fun DateRibbon(
                 day = d,
                 selected = d.date == selected,
                 today = d.date == today,
-                paused = pausedUntil != null && !d.date.isAfter(pausedUntil),
+                paused = !d.date.isBefore(today) && pauses.any { it.silences(d.date) },
                 rung = (lastRung != null && !d.date.isAfter(lastRung)) || (d.wakeAt != null && !d.wakeAt.isAfter(now)),
                 mark = marks[d.date],
                 onClick = { onSelect(d.date) },
@@ -263,9 +269,11 @@ private fun DayCell(day: DaySchedule, selected: Boolean, today: Boolean, paused:
     val outline = MaterialTheme.colorScheme.onSurface
     val dashColor = accent
     val label = if (today) stringResource(R.string.day_today) else day.date.format(DateTimeFormatter.ofPattern("EEE", LocalConfiguration.current.locales[0]))
+    val pausedText = stringResource(R.string.paused_label)
     val description = buildString {
         append(day.date.fullLabel())
         if (day.wakeAt != null) append(", ").append(day.wakeAt.lcd())
+        if (paused) append(", ").append(pausedText)
     }
     Column(
         Modifier
@@ -294,6 +302,7 @@ private fun DayCell(day: DaySchedule, selected: Boolean, today: Boolean, paused:
                     style = androidx.compose.ui.text.TextStyle(fontFamily = LcdFont, fontSize = 16.sp),
                     color = MaterialTheme.colorScheme.onSurface,
                 )
+                paused -> Icon(Icons.Filled.Pause, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 day.skipped -> Icon(Icons.Filled.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(16.dp))
                 else -> Text("·", color = MaterialTheme.colorScheme.outline)
             }
@@ -332,12 +341,16 @@ fun Modifier.dashedBorder(color: Color, radius: Dp): Modifier = drawWithContent 
 // ---- selected day: header with switch and routine chip ---------------------------------------------
 
 @Composable
-fun DayHeader(day: DayUi, onToggle: (Boolean) -> Unit, onPickRoutine: () -> Unit) {
+fun DayHeader(day: DayUi, onToggle: (Boolean) -> Unit, onPickRoutine: () -> Unit, onPause: (() -> Unit)? = null) {
     val status = when {
         day.rung -> stringResource(R.string.day_rung)
-        day.paused -> stringResource(R.string.day_paused, day.date.shortLabel())
+        day.paused -> stringResource(R.string.day_paused, day.pause!!.end.dayMonthLabel())
         day.rings -> stringResource(R.string.day_wake, day.schedule.wakeAt!!.lcd()) +
-            if (day.schedule.oneTime) " · ${stringResource(R.string.one_time)}" else ""
+            when {
+                day.pause != null -> " · ${stringResource(R.string.day_despite_pause)}"
+                day.schedule.oneTime -> " · ${stringResource(R.string.one_time)}"
+                else -> ""
+            }
         day.override is com.ilsecondodasinistra.parakeet.domain.DayPlan.Skip && day.weekly != null ->
             stringResource(R.string.day_skipped, day.weekly.name, day.weekly.exitTime.lcd())
         else -> stringResource(R.string.day_free)
@@ -349,7 +362,7 @@ fun DayHeader(day: DayUi, onToggle: (Boolean) -> Unit, onPickRoutine: () -> Unit
                 .clip(MaterialTheme.shapes.medium)
                 .toggleable(
                     value = day.rings,
-                    enabled = !day.paused && !day.rung,
+                    enabled = !day.rung,
                     role = Role.Switch,
                     onValueChange = onToggle,
                 )
@@ -361,18 +374,28 @@ fun DayHeader(day: DayUi, onToggle: (Boolean) -> Unit, onPickRoutine: () -> Unit
                 Text(day.date.fullLabel(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(status, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(checked = day.rings, onCheckedChange = null, enabled = !day.paused && !day.rung)
+            Switch(checked = day.rings, onCheckedChange = null, enabled = !day.rung)
         }
-        if (!day.rings && day.weekly == null && day.override == null && !day.paused && !day.rung) {
+        if (!day.rung && (day.paused || !day.rings && day.weekly == null && day.override == null)) {
             Text(
-                stringResource(R.string.day_free_hint),
+                stringResource(if (day.paused) R.string.day_paused_hint else R.string.day_free_hint),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = 4.dp),
             )
         }
-        if (day.rings && !day.rung) {
-            RoutineChip(day.routine, onClick = onPickRoutine, modifier = Modifier.padding(top = 6.dp))
+        if (!day.rung && (day.rings || onPause != null)) {
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { if (day.rings) RoutineChip(day.routine, onClick = onPickRoutine) }
+                // A pause that starts from this day, or the one it is in
+                if (onPause != null) {
+                    TextButton(onClick = onPause, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(if (day.pause != null) R.string.pause_edit_this else R.string.pause_from_here))
+                    }
+                }
+            }
         }
     }
 }

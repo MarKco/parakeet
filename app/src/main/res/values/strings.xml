@@ -191,7 +191,7 @@
     <string name="day_skipped">Skipped · usually %1$s at %2$s</string>
     <string name="day_free">No alarm on this day</string>
     <string name="day_free_hint">Switch it on for a one-time alarm</string>
-    <string name="day_paused">Alarms paused until %1$s</string>
+    <string name="day_paused">Paused until %1$s</string>
     <string name="day_rung">Already rang</string>
     <string name="day_modified">Changed only for %1$s</string>
     <string name="day_reset">Reset</string>
@@ -293,7 +293,26 @@
     <string name="notif_skip_this">Skip this one</string>
     <string name="notif_skip_tomorrow">Skip tomorrow</string>
     <string name="routine_exit_short">leave %1$s</string>
-    <string name="pause_title">Pause alarms until…</string>
+    <string name="pause_title">Pause alarms</string>
+    <string name="pause_label">Pause</string>
+    <string name="pause_range">%1$s – %2$s</string>
+    <string name="pause_edit">Edit</string>
+    <string name="pause_edit_this">Edit pause</string>
+    <string name="pause_from_here">Pause from here…</string>
+    <string name="pause_confirm">Pause alarms</string>
+    <string name="pause_pick_start">Choose the first day</string>
+    <string name="pause_pick_end">Now choose the last day, included</string>
+    <string name="pause_effect_none">No alarms to suspend on these days</string>
+    <string name="pause_effect_next">Back on %1$s at %2$s</string>
+    <string name="pauses_title">Pauses</string>
+    <string name="pause_add">Add a pause</string>
+    <string name="cd_pause_delete">Delete the pause %1$s</string>
+    <string name="day_paused_hint">Switch it on to ring on this day only</string>
+    <string name="day_despite_pause">despite the pause</string>
+    <plurals name="pause_effect">
+        <item quantity="one">%1$d alarm suspended</item>
+        <item quantity="other">%1$d alarms suspended</item>
+    </plurals>
     <string name="menu_pause">Pause alarms…</string>
     <string name="notif_blocked_alarm">Notifications are off: when the alarm rings you won\'t see it on the lock screen and it may be hard to stop.</string>
     <string name="mode_needs_notifications">To ring by itself, Parakeet needs notifications: that\'s how the alarm appears when it rings. Until then it uses the Clock app.</string>

@@ -78,10 +78,10 @@ class AlarmSync @Inject constructor(
     suspend fun next(now: LocalDateTime = LocalDateTime.now()): DaySchedule? {
         val s = settings.current()
         val simple = s.planMode == PlanMode.SIMPLE
-        // Simple mode: only one-time alarms; weekly days, pause and the "already rang" guard do not apply
+        // Simple mode: only one-time alarms; weekly days, pauses and the "already rang" guard do not apply
         return AlarmPlanner.next(
             now, routinesFor(simple), plan.currentOverrides(), tasks.tasks.first(),
-            if (simple) null else s.plan.pausedUntil?.let(LocalDate::ofEpochDay),
+            if (simple) emptyList() else s.plan.pauses,
             if (simple) null else s.plan.lastRungDay?.let(LocalDate::ofEpochDay),
         )
     }

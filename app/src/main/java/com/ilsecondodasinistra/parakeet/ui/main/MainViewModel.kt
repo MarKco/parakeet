@@ -27,6 +27,9 @@ import com.ilsecondodasinistra.parakeet.domain.DayPlan
 import com.ilsecondodasinistra.parakeet.domain.DaySchedule
 import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningStats
+import com.ilsecondodasinistra.parakeet.domain.Pause
+import com.ilsecondodasinistra.parakeet.domain.PausePreview
+import com.ilsecondodasinistra.parakeet.domain.Pauses
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.domain.RoutineDays
 import com.ilsecondodasinistra.parakeet.domain.Suggestion
@@ -69,10 +72,13 @@ data class DayUi(
     val exitTime: LocalTime?,
     val taskIds: List<Long>,     // the selected activities, in the order of the day
     val alongside: Set<Long> = emptySet(), // those of [taskIds] done alongside the one above (blocks)
-    val paused: Boolean,
+    /** The pause this date falls in, also when the day was switched on again inside it. */
+    val pause: Pause?,
     val rung: Boolean,           // its alarm already rang
 ) {
     val rings: Boolean get() = schedule.rings
+    /** Its alarm is suspended by [pause]. */
+    val paused: Boolean get() = pause?.silences(date) == true
     val modified: Boolean get() = override is DayPlan.Custom
 }
 
@@ -90,7 +96,9 @@ data class MainUiState(
     val ribbon: List<DaySchedule> = emptyList(),
     val next: DaySchedule? = null,
     val day: DayUi? = null,
-    val pausedUntil: LocalDate? = null,
+    /** The pauses not over yet, the first one first. */
+    val pauses: List<Pause> = emptyList(),
+    val overrides: Map<LocalDate, DayPlan> = emptyMap(),
     val lastRungDay: LocalDate? = null,
     val clockAlarm: AlarmStatus? = null,
     val showDaysHint: Boolean = false,
@@ -182,14 +190,14 @@ class MainViewModel @Inject constructor(
     val state: StateFlow<MainUiState> = combine(data, startup, selectedDate, ticker) { d, ready, selected, now ->
         val s = d.settings
         val today = now.toLocalDate()
-        val paused = s.plan.pausedUntil?.let(LocalDate::ofEpochDay)?.takeIf { !it.isBefore(today) }
+        val pauses = s.plan.pauses.filter { !it.end.isBefore(today) }.sortedBy { it.start }
         val lastRung = s.plan.lastRungDay?.let(LocalDate::ofEpochDay)
         val simple = s.planMode == PlanMode.SIMPLE
         val next = AlarmPlanner.next(
             now,
             if (simple) d.routines.map { it.copy(days = emptySet(), alongside = emptySet(), taskDays = emptyMap()) } else d.routines,
             d.overrides, d.tasks,
-            if (simple) null else paused,
+            if (simple) emptyList() else pauses,
             if (simple) null else lastRung,
         )
         val simpleRoutine = d.routines.firstOrNull()
@@ -197,7 +205,7 @@ class MainViewModel @Inject constructor(
         val simpleExit = simpleRoutine?.exitTime ?: s.exitTime
         val simplePlan = simpleExit?.let { WakeUpCalculator.plan(it, d.tasks.map { t -> t.copy(checked = t.id in simpleIds) }, now) }
         val pastDays = pastMornings(d.logs, today, d.routines)
-        val ribbon = pastDays + AlarmPlanner.range(today, RIBBON_DAYS, d.routines, d.overrides, d.tasks, paused)
+        val ribbon = pastDays + AlarmPlanner.range(today, RIBBON_DAYS, d.routines, d.overrides, d.tasks, pauses)
         // A past day can be opened only if the history has its morning
         val pastDates = pastDays.map { it.date }.toSet()
         val date = selected?.takeIf { !it.isBefore(today) || it in pastDates } ?: next?.date ?: today.plusDays(1)
@@ -213,8 +221,9 @@ class MainViewModel @Inject constructor(
             routines = d.routines,
             ribbon = ribbon,
             next = next,
-            day = dayUi(date, d, paused, lastRung, now),
-            pausedUntil = paused,
+            day = dayUi(date, d, pauses, lastRung, now),
+            pauses = pauses,
+            overrides = d.overrides,
             lastRungDay = lastRung,
             clockAlarm = clockAlarm,
             showBufferHint = s.onboardingDone && !s.plan.bufferHintDismissed && d.tasks.isNotEmpty() && d.tasks.none { it.buffer },
@@ -262,8 +271,8 @@ class MainViewModel @Inject constructor(
             )
         }
 
-    private fun dayUi(date: LocalDate, d: Data, paused: LocalDate?, lastRung: LocalDate?, now: LocalDateTime): DayUi {
-        val schedule = AlarmPlanner.day(date, d.routines, d.overrides, d.tasks, paused)
+    private fun dayUi(date: LocalDate, d: Data, pauses: List<Pause>, lastRung: LocalDate?, now: LocalDateTime): DayUi {
+        val schedule = AlarmPlanner.day(date, d.routines, d.overrides, d.tasks, pauses)
         val weekly = d.routines.firstOrNull { it.enabled && date.dayOfWeek in it.days }
         val override = d.overrides[date]
         val owner = d.routines.firstOrNull { date.dayOfWeek in it.days }
@@ -284,7 +293,7 @@ class MainViewModel @Inject constructor(
             exitTime = custom?.exitTime ?: routine?.exitTime,
             taskIds = TaskOrder.normalize(ids, d.tasks),
             alongside = TaskOrder.cleanAlongside(TaskOrder.normalize(ids, d.tasks), inner, d.tasks),
-            paused = paused != null && !date.isAfter(paused),
+            pause = pauses.firstOrNull { date in it },
             // a day before today has rung, whatever today's plan says about it
             rung = date.isBefore(now.toLocalDate()) || (lastRung != null && !date.isAfter(lastRung)) || (schedule.wakeAt != null && !schedule.wakeAt.isAfter(now)),
         )
@@ -317,11 +326,18 @@ class MainViewModel @Inject constructor(
 
     fun selectDate(date: LocalDate) { selectedDate.value = date }
 
-    /** Day switch: off = skip (or remove the extra alarm); on = back to its routine, or an extra alarm. */
+    /**
+     * Day switch: off = skip (or remove the extra alarm); on = back to its routine, or an extra alarm. Inside a pause:
+     * on = this day rings all the same (with its own changes, if it had any), off = paused again.
+     */
     fun setDayOn(on: Boolean) = viewModelScope.launch {
         val day = state.value.day ?: return@launch
+        if (day.pause != null && (on || !day.paused && day.override !is DayPlan.Skip)) {
+            settings.updatePauses { Pauses.setRings(it, day.date, on) }
+        }
         if (on) {
             when {
+                day.paused && (day.override is DayPlan.UseRoutine || day.override is DayPlan.Custom) -> Unit
                 day.override is DayPlan.Skip && day.weekly != null -> plan.clearDayPlan(day.date)
                 day.weekly != null -> plan.clearDayPlan(day.date)
                 else -> {
@@ -331,7 +347,10 @@ class MainViewModel @Inject constructor(
                 }
             }
         } else {
-            if (day.weekly != null) plan.setDayPlan(DayPlan.Skip(day.date)) else plan.clearDayPlan(day.date)
+            when {
+                day.weekly == null -> plan.clearDayPlan(day.date)
+                day.pause == null -> plan.setDayPlan(DayPlan.Skip(day.date))
+            }
         }
         afterChange()
     }
@@ -607,14 +626,20 @@ class MainViewModel @Inject constructor(
 
     // ---- pause -------------------------------------------------------------------------------------
 
-    fun pauseUntil(date: LocalDate) = viewModelScope.launch {
-        settings.setPausedUntil(date.toEpochDay())
+    /** A new pause, or [editing] with other dates. */
+    fun savePause(start: LocalDate, end: LocalDate, editing: Pause?) = viewModelScope.launch {
+        settings.updatePauses { Pauses.put(it, Pause(start, end), LocalDate.now(clock), editing) }
         afterChange()
     }
 
-    fun resume() = viewModelScope.launch {
-        settings.setPausedUntil(null)
+    /** Takes [pause] away; if it is on, the alarms are back at once. */
+    fun removePause(pause: Pause) = viewModelScope.launch {
+        settings.updatePauses { it - pause }
         afterChange()
+    }
+
+    fun previewPause(start: LocalDate, end: LocalDate, editing: Pause?): PausePreview = state.value.let { s ->
+        Pauses.preview(Pause(start, end), editing, s.pauses, s.now, s.lastRungDay, s.routines, s.overrides, s.tasks)
     }
 
     // ---- activity catalog ----------------------------------------------------------------------------

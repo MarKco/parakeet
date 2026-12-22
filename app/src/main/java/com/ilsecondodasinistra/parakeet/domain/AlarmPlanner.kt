@@ -93,17 +93,17 @@ data class DaySchedule(
 
 object AlarmPlanner {
 
-    /** Resolves [date] against weekly routines, one-time [overrides] and an optional pause (inclusive). */
+    /** Resolves [date] against weekly routines, one-time [overrides] and the planned [pauses]. */
     fun day(
         date: LocalDate,
         routines: List<Routine>,
         overrides: Map<LocalDate, DayPlan>,
         tasks: List<Task>,
-        pausedUntil: LocalDate? = null,
+        pauses: List<Pause> = emptyList(),
     ): DaySchedule {
         val weekly = routines.firstOrNull { it.enabled && date.dayOfWeek in it.days }
         val override = overrides[date]
-        if (pausedUntil != null && !date.isAfter(pausedUntil)) {
+        if (pauses.any { it.silences(date) }) {
             return DaySchedule(date, weekly, null, null, 0, oneTime = false, skipped = weekly != null || override != null)
         }
         val minutesOf = { ids: List<Long>, inner: Set<Long> -> TaskOrder.minutes(ids, inner, tasks) }
@@ -130,7 +130,7 @@ object AlarmPlanner {
         routines: List<Routine>,
         overrides: Map<LocalDate, DayPlan>,
         tasks: List<Task>,
-        pausedUntil: LocalDate? = null,
+        pauses: List<Pause> = emptyList(),
         lastRungDate: LocalDate? = null,
         horizonDays: Int = 400,
     ): DaySchedule? {
@@ -138,7 +138,7 @@ object AlarmPlanner {
         for (i in 0..horizonDays) {
             val date = start.plusDays(i.toLong())
             if (lastRungDate != null && !date.isAfter(lastRungDate)) continue
-            val d = day(date, routines, overrides, tasks, pausedUntil)
+            val d = day(date, routines, overrides, tasks, pauses)
             if (d.wakeAt != null && d.wakeAt.isAfter(now)) return d
         }
         return null
@@ -147,8 +147,8 @@ object AlarmPlanner {
     /** Next [count] days from [from], for the date ribbon. */
     fun range(
         from: LocalDate, count: Int,
-        routines: List<Routine>, overrides: Map<LocalDate, DayPlan>, tasks: List<Task>, pausedUntil: LocalDate? = null,
-    ): List<DaySchedule> = (0 until count).map { day(from.plusDays(it.toLong()), routines, overrides, tasks, pausedUntil) }
+        routines: List<Routine>, overrides: Map<LocalDate, DayPlan>, tasks: List<Task>, pauses: List<Pause> = emptyList(),
+    ): List<DaySchedule> = (0 until count).map { day(from.plusDays(it.toLong()), routines, overrides, tasks, pauses) }
 
     /** Weekly assignment: puts [days] on [routineId] and removes them from every other routine. */
     fun assignDays(routines: List<Routine>, routineId: Long, days: Set<DayOfWeek>): List<Routine> =

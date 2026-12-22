@@ -7,10 +7,11 @@ import com.ilsecondodasinistra.parakeet.data.PostWakePrefs
 import com.ilsecondodasinistra.parakeet.data.RingingPrefs
 import com.ilsecondodasinistra.parakeet.data.Settings
 import com.ilsecondodasinistra.parakeet.data.SettingsRepository
+import com.ilsecondodasinistra.parakeet.domain.Pauses
 
 /**
  * The settings every device shares: how the plan works, how the alarm rings (not the ringtone: its address is
- * the phone's), the reminders and "After the alarm". Everything else stays on the phone (see docs/sync.md).
+ * the phone's), the reminders, the pauses and "After the alarm". Everything else stays on the phone (see docs/sync.md).
  * Values travel as text; a setting that never changed has no entry.
  */
 object SharedSettings {
@@ -27,6 +28,7 @@ object SharedSettings {
     private const val PRE_ALARM_MINUTES = "pre_alarm_minutes"
     private const val EVENING_SUMMARY = "evening_summary"
     private const val EVENING_MINUTE = "evening_minute"
+    private const val PAUSES = "pauses"
     private const val PW_ENABLED = "postwake_enabled"
     private const val PW_RING = "postwake_ring"
     private const val PW_NOTIFY = "postwake_notify"
@@ -52,6 +54,7 @@ object SharedSettings {
         PRE_ALARM_MINUTES to plan.preAlarmMinutes.toString(),
         EVENING_SUMMARY to plan.eveningSummary.toString(),
         EVENING_MINUTE to plan.eveningMinute.toString(),
+        PAUSES to Pauses.encode(plan.pauses),
         PW_ENABLED to postWake.enabled.toString(),
         PW_RING to postWake.ring.toString(),
         PW_NOTIFY to postWake.notify.toString(),
@@ -76,6 +79,7 @@ object SharedSettings {
         PRE_ALARM_MINUTES to s.plan.preAlarmMinutes.toString(),
         EVENING_SUMMARY to s.plan.eveningSummary.toString(),
         EVENING_MINUTE to s.plan.eveningMinute.toString(),
+        PAUSES to Pauses.encode(s.plan.pauses),
         PW_ENABLED to s.postWake.enabled.toString(),
         PW_RING to s.postWake.ring.toString(),
         PW_NOTIFY to s.postWake.notify.toString(),
@@ -102,6 +106,7 @@ object SharedSettings {
         v[PRE_ALARM_MINUTES]?.toIntOrNull()?.let { repo.setPreAlarmMinutes(it) }
         v[EVENING_SUMMARY]?.toBooleanStrictOrNull()?.let { repo.setEveningSummary(it) }
         v[EVENING_MINUTE]?.toIntOrNull()?.let { repo.setEveningMinute(it) }
+        v[PAUSES]?.let(Pauses::decode)?.let { pauses -> repo.updatePauses { pauses } }
         if (v.keys.any { it in POST_WAKE_KEYS }) repo.updatePostWake { p ->
             p.copy(
                 enabled = v[PW_ENABLED]?.toBooleanStrictOrNull() ?: p.enabled,

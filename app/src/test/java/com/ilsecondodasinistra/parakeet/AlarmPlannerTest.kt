@@ -2,6 +2,7 @@ package com.ilsecondodasinistra.parakeet
 
 import com.ilsecondodasinistra.parakeet.domain.AlarmPlanner
 import com.ilsecondodasinistra.parakeet.domain.DayPlan
+import com.ilsecondodasinistra.parakeet.domain.Pause
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.domain.Task
 import org.junit.Assert.assertEquals
@@ -65,7 +66,7 @@ class AlarmPlannerTest {
     }
 
     @Test fun pauseSkipsDaysInclusive() {
-        val next = AlarmPlanner.next(mondayEvening, routines, emptyMap(), tasks, pausedUntil = tue.plusDays(2))!!
+        val next = AlarmPlanner.next(mondayEvening, routines, emptyMap(), tasks, pauses = listOf(Pause(tue, tue.plusDays(2))))!!
         assertEquals(tue.plusDays(3), next.date)
     }
 

@@ -9,12 +9,15 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ilsecondodasinistra.parakeet.domain.Pause
+import com.ilsecondodasinistra.parakeet.domain.Pauses
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import java.time.LocalDate
 import java.time.LocalTime
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,7 +52,7 @@ data class RingingPrefs(
 
 /** Weekly-plan state kept outside Room. Dates as epoch days. */
 data class PlanPrefs(
-    val pausedUntil: Long? = null,       // alarms suspended up to this date (inclusive)
+    val pauses: List<Pause> = emptyList(), // planned suspensions of the alarms, also those already over
     val lastRungDay: Long? = null,       // date of the last occurrence that rang: never re-armed
     val armedDay: Long? = null,          // date of the occurrence currently armed
     val preAlarmNotify: Boolean = true,  // "alarm at 6:45 · Skip" some time before
@@ -140,7 +143,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val mathOps = intPreferencesKey("math_ops")
         val shakeCount = intPreferencesKey("shake_count")
         val qrValue = stringPreferencesKey("qr_value")
-        val pausedUntil = longPreferencesKey("paused_until")
+        val pauses = stringPreferencesKey("pauses")
+        val pausedUntil = longPreferencesKey("paused_until") // up to 5.22: one pause, already started
         val lastRungDay = longPreferencesKey("last_rung_day")
         val armedDay = longPreferencesKey("armed_day")
         val preAlarmNotify = booleanPreferencesKey("pre_alarm_notify")
@@ -196,7 +200,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 qrValue = this[Keys.qrValue].orEmpty(),
             ),
             plan = PlanPrefs(
-                pausedUntil = this[Keys.pausedUntil],
+                pauses = toPauses(),
                 lastRungDay = this[Keys.lastRungDay],
                 armedDay = this[Keys.armedDay],
                 preAlarmNotify = this[Keys.preAlarmNotify] ?: true,
@@ -225,6 +229,11 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         )
     }
 
+    /** The pause of 5.22 and earlier had an end only: until the first change it reads as one that started long ago. */
+    private fun Preferences.toPauses(): List<Pause> =
+        this[Keys.pauses]?.let(Pauses::decode)
+            ?: this[Keys.pausedUntil]?.let { listOf(Pause(LocalDate.ofEpochDay(0), LocalDate.ofEpochDay(it))) }.orEmpty()
+
     private fun Preferences.toPostWakeSession(): PostWakeSession? {
         val day = this[Keys.pwDay] ?: return null
         val wake = this[Keys.pwWake] ?: return null
@@ -244,14 +253,13 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
 
     // ---- the settings that belong to this phone (the sync writes them in its file, never merges them) -----------------
 
-    /** alarm_mode, notify_on_exit, exit_minute, paused_until: only the ones the user has set. */
+    /** alarm_mode, notify_on_exit, exit_minute: only the ones the user has set. */
     suspend fun deviceValues(): Map<String, String> {
         val p = context.dataStore.data.first()
         return buildMap {
             p[Keys.alarmMode]?.let { put(DEVICE_ALARM_MODE, it) }
             p[Keys.notifyOnExit]?.let { put(DEVICE_NOTIFY_ON_EXIT, it.toString()) }
             p[Keys.exitMinuteOfDay]?.let { put(DEVICE_EXIT_MINUTE, it.toString()) }
-            p[Keys.pausedUntil]?.let { put(DEVICE_PAUSED_UNTIL, it.toString()) }
         }
     }
 
@@ -264,8 +272,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
                 ?.let { if (!onlyMissing || Keys.notifyOnExit !in p) p[Keys.notifyOnExit] = it }
             values[DEVICE_EXIT_MINUTE]?.toIntOrNull()
                 ?.let { if (!onlyMissing || Keys.exitMinuteOfDay !in p) p[Keys.exitMinuteOfDay] = it }
+            // Only in the files of 5.22 and earlier: the pauses are now a shared setting
             values[DEVICE_PAUSED_UNTIL]?.toLongOrNull()
-                ?.let { if (!onlyMissing || Keys.pausedUntil !in p) p[Keys.pausedUntil] = it }
+                ?.let { if (Keys.pauses !in p && (!onlyMissing || Keys.pausedUntil !in p)) p[Keys.pausedUntil] = it }
         }
     }
 
@@ -313,8 +322,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         it[Keys.qrValue] = new.qrValue
     }
 
-    suspend fun setPausedUntil(epochDay: Long?) = context.dataStore.edit {
-        if (epochDay == null) it.remove(Keys.pausedUntil) else it[Keys.pausedUntil] = epochDay
+    suspend fun updatePauses(transform: (List<Pause>) -> List<Pause>) = context.dataStore.edit {
+        it[Keys.pauses] = Pauses.encode(transform(it.toPauses()))
+        it.remove(Keys.pausedUntil)
     }
 
     suspend fun setLastRungDay(epochDay: Long) = context.dataStore.edit { it[Keys.lastRungDay] = epochDay }
