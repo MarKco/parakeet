@@ -110,7 +110,7 @@ private fun LiveStrip(state: TimelineState, onOpen: () -> Unit, modifier: Modifi
                             if (late) stringResource(R.string.postwake_late_row, durationText(state.nowMillis - current.plannedEndMillis))
                             else stringResource(R.string.postwake_left, durationText(current.plannedEndMillis - state.nowMillis)),
                             style = MaterialTheme.typography.bodySmall,
-                            color = if (late) (if (state.marginEroding) ErodingColor else LateColor) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
+                            color = if (late) (if (state.marginEroding) erodingTextColor else LateColor) else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f),
                         )
                     }
                 }
@@ -123,7 +123,7 @@ private fun LiveStrip(state: TimelineState, onOpen: () -> Unit, modifier: Modifi
 
 private val GoneColor = Color(0xFFB4B9AC)
 
-/** Wake-up to exit as one bar: a coloured piece per activity, the margin in grey, a dot where "now" is; what is past is solid. */
+/** Wake-up to exit as one bar: a coloured piece per activity, the margin in grey (amber while it is being eaten), a dot where "now" is; what is past is solid. */
 @Composable
 private fun MorningBar(state: TimelineState, modifier: Modifier = Modifier) {
     val edge = MaterialTheme.colorScheme.surfaceContainer
@@ -144,11 +144,13 @@ private fun MorningBar(state: TimelineState, modifier: Modifier = Modifier) {
             drawRoundRect(color.copy(alpha = 0.3f), offset, box, radius)
             clipRect(right = nowX) { drawRoundRect(color, offset, box, radius) }
         }
-        // The minutes of a snooze are gone before the plan starts
-        piece(0f, x(state.startAtMillis), GoneColor)
+        // The minutes of a snooze are gone before the plan starts: a thin line, not to be taken for margin
+        val goneW = x(state.startAtMillis) - gap
+        val goneH = 2.dp.toPx()
+        if (goneW > 0f) drawRoundRect(GoneColor, Offset(gap / 2, (size.height - goneH) / 2), Size(goneW, goneH), CornerRadius(goneH / 2))
         state.segments.forEach { piece(x(it.startMillis), x(it.endMillis), stepColor(it.colorIndex)) }
         val lastEnd = state.segments.lastOrNull()?.endMillis ?: state.startAtMillis
-        piece(x(lastEnd), size.width, MarginColor)
+        piece(x(lastEnd), size.width, marginColor(state))
 
         val dot = (state.current?.let { stepColor(it.colorIndex) }) ?: MarginColor
         val r = size.height / 2

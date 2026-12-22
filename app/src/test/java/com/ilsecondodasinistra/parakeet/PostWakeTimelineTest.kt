@@ -1,5 +1,8 @@
 package com.ilsecondodasinistra.parakeet
 
+import com.ilsecondodasinistra.parakeet.domain.ErodingArgb
+import com.ilsecondodasinistra.parakeet.domain.LateArgb
+import com.ilsecondodasinistra.parakeet.domain.StepColors
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.ALONGSIDE
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DEFER
 import com.ilsecondodasinistra.parakeet.domain.PostWakeAction.DONE
@@ -308,6 +311,11 @@ class PostWakeTimelineTest {
         assertEquals(15 * minute, t.marginMillis)
         assertEquals(10 * minute, t.gainedMillis)
         assertEquals(10, t.gainedMinutes)
+    }
+
+    @Test fun theColoursOfTheStatusAreNeverThoseOfAnActivity() {
+        assertTrue(ErodingArgb !in StepColors)
+        assertTrue(LateArgb !in StepColors)
     }
 
     @Test fun withoutACushionNothingChanges() {

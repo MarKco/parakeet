@@ -418,7 +418,7 @@ private fun CalloutBox(callout: Callout?, state: TimelineState, onDismiss: () ->
 private fun StatusLine(state: TimelineState, soft: Color) {
     val (text, target) = when {
         state.overflowMillis > 0 -> stringResource(R.string.postwake_status_late, state.overflowMinutes) to LateColor
-        state.marginEroding -> maxOf(1, state.marginMinutes).let { pluralStringResource(R.plurals.postwake_status_eroding, it, it) } to ErodingColor
+        state.marginEroding -> maxOf(1, state.marginMinutes).let { pluralStringResource(R.plurals.postwake_status_eroding, it, it) } to erodingTextColor
         // The gained part is worth saying only next to a planned cushion: without one it is the whole margin
         state.gainedMinutes in 1 until state.marginMinutes ->
             pluralStringResource(R.plurals.postwake_status_margin_gained, state.gainedMinutes, state.gainedMinutes, state.marginMinutes) to soft
@@ -426,12 +426,13 @@ private fun StatusLine(state: TimelineState, soft: Color) {
         else -> stringResource(R.string.postwake_status_on_time) to soft
     }
     val color by animateColorAsState(target, tween(SLIDE_MILLIS / 2), label = "statusColor")
+    val marginSample by animateColorAsState(marginColor(state), tween(SLIDE_MILLIS / 2), label = "marginSample")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
         // A sample of what this line is about: the thick grey arc of the lead, or a wave of the water of lateness
         when {
             state.overflowMillis > 0 -> { WaveSample(LateColor); Spacer(Modifier.width(8.dp)) }
             state.marginMillis > 0 -> {
-                Box(Modifier.width(22.dp).height(8.dp).clip(CircleShape).background(MarginColor))
+                Box(Modifier.width(22.dp).height(8.dp).clip(CircleShape).background(marginSample))
                 Spacer(Modifier.width(8.dp))
             }
         }
@@ -555,7 +556,7 @@ private fun StepRow(
                     Text(
                         detail, style = MaterialTheme.typography.bodySmall,
                         // Amber while the margin covers it, coral once it is real lateness, like the line under the ring
-                        color = if (step.overrun) (if (state.marginEroding) ErodingColor else LateColor) else ink.copy(alpha = 0.65f),
+                        color = if (step.overrun) (if (state.marginEroding) erodingTextColor else LateColor) else ink.copy(alpha = 0.65f),
                     )
                 }
                 // The head of a block lasts what the whole block takes: say so

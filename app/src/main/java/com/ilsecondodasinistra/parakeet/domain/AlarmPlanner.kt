@@ -15,6 +15,25 @@ val RoutineColors: List<Int> = listOf(
     0xFF2DB8A0.toInt(), // teal
 )
 
+/** Status, not decoration: the margin is being used. Never the colour of an activity. */
+val ErodingArgb: Int = RoutineColors[1] // amber
+
+/** Status, not decoration: late. Never the colour of an activity. */
+val LateArgb: Int = RoutineColors[3] // coral
+
+/**
+ * Colours of the activities in the guide after the alarm (ARGB), in rotation. The routine palette without amber and
+ * coral, which there mean "margin in use" and "late"; in an order that keeps similar hues apart.
+ */
+val StepColors: List<Int> = listOf(
+    0xFFA9C607.toInt(), // lime
+    0xFF4FB3E8.toInt(), // sky
+    0xFFDB6BB8.toInt(), // pink
+    0xFF5573E6.toInt(), // blue
+    0xFF2DB8A0.toInt(), // teal
+    0xFFA58BE8.toInt(), // lavender
+)
+
 /**
  * A weekly template: exit time + chosen activities, valid on [days].
  * A weekday belongs to at most one routine (enforced when saving).

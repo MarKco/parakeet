@@ -1,5 +1,7 @@
 package com.ilsecondodasinistra.parakeet.ui.postwake
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.ui.graphics.PathEffect
 import android.provider.Settings
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -14,6 +16,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -39,28 +42,37 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.util.lerp
-import com.ilsecondodasinistra.parakeet.domain.RoutineColors
+import com.ilsecondodasinistra.parakeet.domain.ErodingArgb
+import com.ilsecondodasinistra.parakeet.domain.LateArgb
+import com.ilsecondodasinistra.parakeet.domain.StepColors
 import com.ilsecondodasinistra.parakeet.domain.StepStatus
 import com.ilsecondodasinistra.parakeet.domain.TimelineState
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** Colour of the step at [index] in the routine order: the fixed routine palette, in rotation. */
-fun stepColor(index: Int): Color = Color(RoutineColors[index % RoutineColors.size])
+/** Colour of the step at [index] in the routine order: the fixed activity palette, in rotation. */
+fun stepColor(index: Int): Color = Color(StepColors[index % StepColors.size])
 
 /** The contingency block: a quiet grey that does not compete with the activities. */
 val MarginColor = Color(0xFF70756A)
 
-/** Used for lateness: the coral of the routine palette. */
-val LateColor = Color(RoutineColors[3])
+/** Used for lateness: coral. */
+val LateColor = Color(LateArgb)
 
-/** Used while the margin is being eaten: the amber of the routine palette. */
-val ErodingColor = Color(RoutineColors[1])
+/** Used while the margin is being eaten: amber. */
+val ErodingColor = Color(ErodingArgb)
+
+/** [ErodingColor] for small text: on a light ground the amber of the arcs is too pale to read, so a darker one. */
+val erodingTextColor: Color
+    @Composable get() = if (MaterialTheme.colorScheme.background.luminance() > 0.5f) Color(0xFF8F5A00) else ErodingColor
+
+/** The colour of the margin now: grey, amber while it is being eaten. */
+fun marginColor(state: TimelineState): Color = if (state.marginEroding) ErodingColor else MarginColor
 
 /**
  * The time from the wake-up to the exit as a ring that never changes scale, one coloured arc per activity and one
- * grey arc of margin at the end. The elapsed part fades to a faint track, so the ring is consumed counterclockwise
+ * grey arc of margin at the end, amber while it is being eaten. The elapsed part fades to a faint track, so the ring is consumed counterclockwise
  * (as system timers do) and a dot marks "now", which is the real clock. An activity that runs over grows with the
  * clock, pushing the later arcs and shrinking the margin; past the margin, water of lateness rises inside the ring
  * (see [LateWater]). When the user acts, the time not used by the finished activity slides into the
@@ -73,6 +85,7 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
     // After this composition: a change of layout caused by the user (an event) starts a slide
     SideEffect { animator.submit(arcs, state.eventCount) }
     LaunchedEffect(animator.epoch) { if (animator.epoch > 0) animator.run() }
+    val margin by animateColorAsState(marginColor(state), tween(SLIDE_MILLIS / 2), label = "marginColor")
 
     Box(modifier.aspectRatio(1f), contentAlignment = Alignment.Center) {
         // Behind everything: the ring's arcs and the number sit on top of the water
@@ -129,12 +142,19 @@ fun SegmentedRing(state: TimelineState, modifier: Modifier = Modifier, dotColor:
                     coloured(color, a0, a1, dots, start, end)
                 }
 
-                // The minutes lost to a snooze, between the scheduled wake-up and the stop: consumed, in the ink's own tone
+                // The minutes lost to a snooze, between the scheduled wake-up and the stop. Not
+                // an activity nor margin: a thin dashed line, so the only thick grey arc is the margin
                 val lostEnd = ((state.startAtMillis - state.wakeAtMillis).coerceIn(0L, span)).toFloat() / span * 360f
-                arc(dotColor.copy(alpha = 0.14f), 0f, lostEnd)
+                if (lostEnd > GAP_DEG) {
+                    val dash = PathEffect.dashPathEffect(floatArrayOf(stroke * 0.3f, stroke * 0.25f))
+                    drawArc(
+                        dotColor.copy(alpha = 0.4f), -90f + GAP_DEG / 2, lostEnd - GAP_DEG, false, topLeft, arcSize,
+                        style = Stroke(stroke * 0.16f, cap = StrokeCap.Butt, pathEffect = dash),
+                    )
+                }
 
                 animator.shown().forEach { a ->
-                    segment(a.color ?: if (a.colorIndex < 0) MarginColor else stepColor(a.colorIndex), a.start, a.end, a.dots)
+                    segment(a.color ?: if (a.colorIndex < 0) margin else stepColor(a.colorIndex), a.start, a.end, a.dots)
                 }
 
                 // The activities of a block: a dot each on the arc of their head, hollow until ticked
