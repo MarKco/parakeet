@@ -294,6 +294,15 @@
     <string name="notif_skip_tomorrow">Skip tomorrow</string>
     <string name="routine_exit_short">leave %1$s</string>
     <string name="pause_title">Pause alarms</string>
+    <string name="quick_alarm">Quick alarm</string>
+    <string name="quick_alarm_at">Quick alarm at %1$s</string>
+    <string name="quick_alarm_only">The routine stays silent that day</string>
+    <string name="quick_alarm_set">Set</string>
+    <string name="quick_conflict_title">There is already an alarm at %1$s</string>
+    <string name="quick_conflict_body">Which ones should ring?</string>
+    <string name="quick_conflict_only">Only the %1$s one</string>
+    <string name="quick_conflict_both">Both</string>
+    <string name="day_quick_only">Only the quick alarm at %1$s rings</string>
     <string name="pause_label">Pause</string>
     <string name="pause_range">%1$s – %2$s</string>
     <string name="pause_edit">Edit</string>

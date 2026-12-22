@@ -67,7 +67,7 @@ class AlarmSync @Inject constructor(
     fun start() {
         combine(
             plan.routines, plan.overrides, tasks.tasks,
-            settings.settings.map { listOf(it.alarmMode, it.notifyOnExit, it.plan, it.planMode) }.distinctUntilChanged(),
+            settings.settings.map { listOf(it.alarmMode, it.notifyOnExit, it.plan, it.planMode, it.quickAlarm) }.distinctUntilChanged(),
         ) { a, b, c, d -> listOf(a, b, c, d) }
             .debounce(250)
             .onEach { sync() }
@@ -80,7 +80,7 @@ class AlarmSync @Inject constructor(
         val simple = s.planMode == PlanMode.SIMPLE
         // Simple mode: only one-time alarms; weekly days, pauses and the "already rang" guard do not apply
         return AlarmPlanner.next(
-            now, routinesFor(simple), plan.currentOverrides(), tasks.tasks.first(),
+            now, routinesFor(simple), plan.currentOverrides().let { s.quickAlarm?.applyTo(it) ?: it }, tasks.tasks.first(),
             if (simple) emptyList() else s.plan.pauses,
             if (simple) null else s.plan.lastRungDay?.let(LocalDate::ofEpochDay),
         )
@@ -106,10 +106,19 @@ class AlarmSync @Inject constructor(
 
         if (s.alarmMode != AlarmMode.INTERNAL) {
             // Clock app mode: the user sends the alarm to the Clock app; nothing is armed here
-            internal.cancel()
+            internal.cancel(); internal.cancelQuick()
+            if (s.quickAlarm != null) settings.setQuickAlarm(null)
             settings.setArmedDay(null)
             cancel(ACTION_PRE_ALARM); cancel(ACTION_EVENING)
             return@withLock next
+        }
+
+        val quickAt = s.quickAlarm?.at
+        when {
+            quickAt == null -> internal.cancelQuick()
+            quickAt.isAfter(now) -> internal.setAt(quickAt.toMillis(), quick = true)
+            // Missed (phone off). Just past its time it is left alone: it may be about to ring
+            AlarmReceiver.isStale(quickAt.toMillis(), System.currentTimeMillis()) -> { internal.cancelQuick(); settings.setQuickAlarm(null) }
         }
 
         if (next?.wakeAt != null && internal.set(next.wakeAt)) settings.setArmedDay(next.date.toEpochDay())
@@ -170,6 +179,16 @@ class AlarmSync @Inject constructor(
             context, NOTIF_PRE_ALARM, NOTIF_EVENING, Notifications.ID_EXIT, Notifications.ID_POST_WAKE,
             Notifications.ID_POST_WAKE_ALERT, Notifications.ID_POST_WAKE_SUMMARY,
         )
+        sync()
+    }
+
+    /** The quick alarm rang: it is gone. If it took the place of the plan's alarm, that one stays silent for the rest of the day. */
+    suspend fun onQuickRang() {
+        val quick = settings.current().quickAlarm
+        if (quick != null && !quick.at.isAfter(LocalDateTime.now())) {
+            if (quick.only) plan.setDayPlan(DayPlan.Skip(quick.at.toLocalDate()))
+            settings.setQuickAlarm(null)
+        }
         sync()
     }
 

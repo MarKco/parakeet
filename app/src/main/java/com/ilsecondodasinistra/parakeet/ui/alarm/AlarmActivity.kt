@@ -101,10 +101,11 @@ class AlarmActivity : ComponentActivity() {
                         snoozesUsed = snoozesUsed,
                         ringingSince = ring.startedAtMillis,
                         onDismiss = {
+                            val quick = ring.quick
                             AlarmService.stop(this)
                             // "After the alarm" over the lock screen: from here, while our window is in front, no
                             // special permission is needed. The screen closes itself if the service starts no session.
-                            if (postWake.enabled && postWake.ring && postWake.lockScreen) {
+                            if (!quick && postWake.enabled && postWake.ring && postWake.lockScreen) {
                                 startActivity(Intent(this, PostWakeActivity::class.java))
                             }
                         },

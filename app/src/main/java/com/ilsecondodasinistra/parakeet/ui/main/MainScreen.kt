@@ -186,6 +186,7 @@ fun MainScreen(
     var showPause by rememberSaveable { mutableStateOf(false) }
     var pauseEditDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var pauseFromDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var showQuick by rememberSaveable { mutableStateOf(false) }
     var showPauses by rememberSaveable { mutableStateOf(false) }
     val openPause = { editing: com.ilsecondodasinistra.parakeet.domain.Pause?, from: LocalDate? ->
         pauseEditDay = editing?.start?.toEpochDay()
@@ -247,7 +248,11 @@ fun MainScreen(
             when (event) {
                 is MainEvent.NextChanged -> {
                     iconTrigger++
-                    snackbar.showSnackbar(nextMessage(context, event.next), duration = SnackbarDuration.Short)
+                    snackbar.showSnackbar(nextMessage(context, event.next?.wakeAt), duration = SnackbarDuration.Short)
+                }
+                is MainEvent.QuickAlarmSet -> {
+                    iconTrigger++
+                    snackbar.showSnackbar(nextMessage(context, event.at), duration = SnackbarDuration.Short)
                 }
                 is MainEvent.AlarmSentToClock -> {
                     iconTrigger++
@@ -437,10 +442,14 @@ fun MainScreen(
                 SuggestionCard(s, onApply = viewModel::applySuggestion, onOpenStats = onOpenStats, onDismiss = { viewModel.dismissSuggestion(s.id) })
             }
         }
+        val quickAlarm: @Composable () -> Unit = {
+            if (state.alarmMode == AlarmMode.INTERNAL) QuickAlarmRow(state.quick, state.now, onOpen = { showQuick = true }, onCancel = { viewModel.cancelQuickAlarm() })
+        }
         val overview: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 PostWakeStrip(onOpen = openPostWake)
                 NextAlarmPanel(state, onResume = { viewModel.removePause(it) }, onEditPause = { openPause(it, null) })
+                quickAlarm()
                 DateRibbon(
                     days = state.ribbon,
                     selected = day?.date,
@@ -471,6 +480,7 @@ fun MainScreen(
                 if (armedWake != null && armedExit != null) {
                     SimpleAlarmStatus(armedWake, armedExit, state.now, onCancel = viewModel::cancelSimpleAlarm)
                 }
+                quickAlarm()
                 postWakeCards()
                 // Simple mode has no day to open: today's morning, once it is in the history, is shown here
                 if (!state.postWakeActive) {
@@ -676,6 +686,15 @@ fun MainScreen(
             onDismiss = { showPause = false },
         )
     }
+    if (showQuick) {
+        QuickAlarmDialog(
+            initial = state.quick?.at?.toLocalTime() ?: LocalTime.of(8, 0), now = state.now,
+            onConfirm = { viewModel.setQuickAlarm(it); showQuick = false }, onDismiss = { showQuick = false },
+        )
+    }
+    state.quickQuestion?.let {
+        QuickAlarmQuestion(it, state.now, onAnswer = { only -> viewModel.answerQuickQuestion(only) }, onDismiss = viewModel::dismissQuickQuestion)
+    }
     if (showPauses) {
         PausesSheet(
             state.pauses, state.now.toLocalDate(),
@@ -700,8 +719,8 @@ fun MainScreen(
 }
 
 /** Snackbar text after a change: "Alarm tue 18 at 6:45 · in 9 h 12 min". */
-private fun nextMessage(context: Context, next: DaySchedule?): String {
-    val wake = next?.wakeAt ?: return context.getString(R.string.no_alarm)
+private fun nextMessage(context: Context, wake: LocalDateTime?): String {
+    if (wake == null) return context.getString(R.string.no_alarm)
     val minutes = maxOf(0L, Duration.between(LocalDateTime.now(), wake).toMinutes() + 1).toInt()
     val inText = when {
         minutes < 60 -> context.getString(R.string.countdown_min, minutes)

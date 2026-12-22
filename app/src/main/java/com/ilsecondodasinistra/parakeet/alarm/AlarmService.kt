@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
 import javax.inject.Inject
 
 /** What [AlarmActivity] needs to know about the current ring. */
-data class Ringing(val startedAtMillis: Long)
+data class Ringing(val startedAtMillis: Long, /** A quick alarm: no morning to guide after it. */ val quick: Boolean = false)
 
 object AlarmState {
     private val _ringing = MutableStateFlow<Ringing?>(null)
@@ -56,6 +56,7 @@ class AlarmService : Service() {
     private var wakeLock: PowerManager.WakeLock? = null
     private var rampJob: Job? = null
     private var autoStop: Job? = null
+    private var isQuick = false // a quick alarm neither: it is not the wake-up of the plan
     private var isTest = false // a test alarm does not enter the history
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -64,11 +65,20 @@ class AlarmService : Service() {
         when (intent?.action) {
             ACTION_STOP -> {
                 // Only the user's Stop starts the morning guide: not a snooze, not the 10-minute auto-stop
-                stopRinging(); postWake.stopAsync(test = isTest); return START_NOT_STICKY
+                stopRinging(); if (!isQuick) postWake.stopAsync(test = isTest); return START_NOT_STICKY
             }
             ACTION_SNOOZE -> { snooze(); return START_NOT_STICKY }
         }
-        if (AlarmState.ringing.value != null) return START_NOT_STICKY // already ringing
+        val quick = intent?.getBooleanExtra(InternalAlarmScheduler.EXTRA_QUICK, false) == true
+        AlarmState.ringing.value?.let { ringing ->
+            // Already ringing. The wake-up of the plan arrives while a quick alarm rings: one sound, but it counts as the wake-up
+            if (isQuick && !quick && intent?.getBooleanExtra(InternalAlarmScheduler.EXTRA_TEST, false) != true) {
+                isQuick = false
+                AlarmState.set(ringing.copy(quick = false))
+            }
+            return START_NOT_STICKY
+        }
+        isQuick = quick
         isTest = intent?.getBooleanExtra(InternalAlarmScheduler.EXTRA_TEST, false) == true
         startRinging(afterSnooze = intent?.getBooleanExtra(InternalAlarmScheduler.EXTRA_SNOOZE, false) == true)
         return START_NOT_STICKY
@@ -80,7 +90,7 @@ class AlarmService : Service() {
         val fullPi = PendingIntent.getActivity(this, 0, full, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         startForeground(NOTIFICATION_ID, ringingNotification(fullPi, snoozeMinutes = 0), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED)
 
-        AlarmState.set(Ringing(now))
+        AlarmState.set(Ringing(now, isQuick))
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Parakeet:alarm").apply { acquire(MAX_RING_MILLIS + 60_000) }
 
@@ -184,7 +194,7 @@ class AlarmService : Service() {
             // The limit is enforced here too, not only by hiding the buttons (a stale notification tap)
             if (settings.tryUseSnooze()) {
                 val minutes = settings.current().ringing.snoozeMinutes
-                scheduler.setAt(System.currentTimeMillis() + minutes * 60_000L, snooze = true, test = isTest)
+                scheduler.setAt(System.currentTimeMillis() + minutes * 60_000L, snooze = true, test = isTest, quick = isQuick)
                 stopRinging()
             }
         }

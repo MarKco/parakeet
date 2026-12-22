@@ -280,6 +280,15 @@
     <string name="notif_skip_tomorrow">Salta domani</string>
     <string name="routine_exit_short">esci %1$s</string>
     <string name="pause_title">Metti in pausa le sveglie</string>
+    <string name="quick_alarm">Sveglia rapida</string>
+    <string name="quick_alarm_at">Sveglia rapida alle %1$s</string>
+    <string name="quick_alarm_only">Quel giorno la routine non suona</string>
+    <string name="quick_alarm_set">Imposta</string>
+    <string name="quick_conflict_title">C\'è già la sveglia delle %1$s</string>
+    <string name="quick_conflict_body">Quali devono suonare?</string>
+    <string name="quick_conflict_only">Solo quella delle %1$s</string>
+    <string name="quick_conflict_both">Tutte e due</string>
+    <string name="day_quick_only">Suona solo la sveglia rapida delle %1$s</string>
     <string name="pause_label">Pausa</string>
     <string name="pause_range">%1$s – %2$s</string>
     <string name="pause_edit">Modifica</string>

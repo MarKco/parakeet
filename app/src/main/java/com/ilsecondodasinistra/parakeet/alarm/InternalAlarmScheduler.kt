@@ -25,20 +25,21 @@ class InternalAlarmScheduler @Inject constructor(
     override suspend fun set(wakeAt: LocalDateTime): Boolean =
         setAt(wakeAt.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli())
 
-    /** Arms the alarm for [atMillis]; used for the wake-up time, for snooze and for the "test alarm". */
-    fun setAt(atMillis: Long, snooze: Boolean = false, test: Boolean = false): Boolean {
+    /** Arms the alarm for [atMillis]; used for the wake-up time, the quick alarm, their snoozes and the "test alarm". */
+    fun setAt(atMillis: Long, snooze: Boolean = false, test: Boolean = false, quick: Boolean = false): Boolean {
         if (!alarmManager.canScheduleExact()) return false
         val showApp = PendingIntent.getActivity(
             context, 0, Intent(context, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        // Wake-up, snooze and test use separate slots: re-arming the next wake-up never cancels a snooze
+        // Wake-up, quick alarm, snoozes and test use separate slots: re-arming the next wake-up never cancels a snooze
         val requestCode = when {
             test -> TEST_REQUEST_CODE
+            quick -> if (snooze) QUICK_SNOOZE_REQUEST_CODE else QUICK_REQUEST_CODE
             snooze -> SNOOZE_REQUEST_CODE
             else -> REQUEST_CODE
         }
-        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, showApp), ringIntent(snooze, test, requestCode, atMillis))
+        alarmManager.setAlarmClock(AlarmManager.AlarmClockInfo(atMillis, showApp), ringIntent(snooze, test, requestCode, atMillis, quick))
         return true
     }
 
@@ -47,11 +48,14 @@ class InternalAlarmScheduler @Inject constructor(
         return true
     }
 
+    fun cancelQuick() = alarmManager.cancel(ringIntent(false, false, QUICK_REQUEST_CODE))
+
     /** [atMillis] is the moment the alarm was armed for: the receiver uses it to tell a late delivery from a real ring. */
-    private fun ringIntent(snooze: Boolean, test: Boolean, requestCode: Int, atMillis: Long = 0L): PendingIntent = PendingIntent.getBroadcast(
+    private fun ringIntent(snooze: Boolean, test: Boolean, requestCode: Int, atMillis: Long = 0L, quick: Boolean = false): PendingIntent = PendingIntent.getBroadcast(
         context,
         requestCode,
-        Intent(context, AlarmReceiver::class.java).putExtra(EXTRA_SNOOZE, snooze).putExtra(EXTRA_TEST, test).putExtra(EXTRA_AT, atMillis),
+        Intent(context, AlarmReceiver::class.java).putExtra(EXTRA_SNOOZE, snooze).putExtra(EXTRA_TEST, test).putExtra(EXTRA_AT, atMillis)
+            .putExtra(EXTRA_QUICK, quick),
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
@@ -59,8 +63,11 @@ class InternalAlarmScheduler @Inject constructor(
         const val EXTRA_SNOOZE = "snooze"
         const val EXTRA_TEST = "test"
         const val EXTRA_AT = "at"
+        const val EXTRA_QUICK = "quick"
         private const val REQUEST_CODE = 2
         private const val TEST_REQUEST_CODE = 3
         private const val SNOOZE_REQUEST_CODE = 4
+        private const val QUICK_REQUEST_CODE = 5
+        private const val QUICK_SNOOZE_REQUEST_CODE = 6
     }
 }

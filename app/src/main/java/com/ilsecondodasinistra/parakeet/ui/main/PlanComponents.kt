@@ -153,6 +153,9 @@ fun LcdPanel(modifier: Modifier = Modifier, content: @Composable androidx.compos
 @Composable
 fun NextAlarmPanel(state: MainUiState, onResume: (Pause) -> Unit, onEditPause: (Pause) -> Unit, modifier: Modifier = Modifier) {
     val next = state.next
+    // The quick alarm takes the display when it comes first
+    val quick = state.quick?.takeIf { q -> next?.wakeAt == null || !q.at.isAfter(next.wakeAt) }
+    val wake = quick?.at ?: next?.wakeAt
     val today = state.now.toLocalDate()
     val pause = state.pauses.firstOrNull()
     LcdPanel(modifier) {
@@ -163,23 +166,28 @@ fun NextAlarmPanel(state: MainUiState, onResume: (Pause) -> Unit, onEditPause: (
         )
         // Digits roll like a flip clock when the alarm moves
         AnimatedContent(
-            targetState = next?.wakeAt?.lcd() ?: "--:--",
+            targetState = wake?.lcd() ?: "--:--",
             transitionSpec = {
                 (slideInVertically(tween(260)) { -it / 2 } + fadeIn(tween(260))) togetherWith
                     (slideOutVertically(tween(200)) { it / 2 } + fadeOut(tween(160)))
             },
             label = "lcd",
         ) { text ->
-            LcdText(text = text, size = 92.sp, color = ParakeetLime.copy(alpha = if (next == null) 0.45f else 1f), modifier = Modifier.padding(top = 2.dp, bottom = LcdToCaption))
+            LcdText(text = text, size = 92.sp, color = ParakeetLime.copy(alpha = if (wake == null) 0.45f else 1f), modifier = Modifier.padding(top = 2.dp, bottom = LcdToCaption))
         }
-        if (next?.wakeAt != null) {
+        if (wake != null) {
             Text(
-                "${com.ilsecondodasinistra.parakeet.ui.dayLabel(next.wakeAt, state.now.toLocalDate())} · ${countdown(state.now, next.wakeAt)}",
+                "${com.ilsecondodasinistra.parakeet.ui.dayLabel(wake, today)} · ${countdown(state.now, wake)}",
                 style = MaterialTheme.typography.titleMedium,
                 color = ParakeetLime,
                 textAlign = TextAlign.Center,
             )
-            next.routine?.let { r ->
+            if (quick != null) {
+                Text(
+                    stringResource(R.string.quick_alarm), style = MaterialTheme.typography.labelLarge,
+                    color = ParakeetLime.copy(alpha = 0.85f), modifier = Modifier.padding(top = 6.dp),
+                )
+            } else next?.routine?.let { r ->
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(10.dp).clip(CircleShape).background(r.uiColor()))
                     Spacer(Modifier.width(8.dp))
@@ -344,6 +352,7 @@ fun Modifier.dashedBorder(color: Color, radius: Dp): Modifier = drawWithContent 
 fun DayHeader(day: DayUi, onToggle: (Boolean) -> Unit, onPickRoutine: () -> Unit, onPause: (() -> Unit)? = null) {
     val status = when {
         day.rung -> stringResource(R.string.day_rung)
+        day.quickOnly != null -> stringResource(R.string.day_quick_only, day.quickOnly.at.lcd())
         day.paused -> stringResource(R.string.day_paused, day.pause!!.end.dayMonthLabel())
         day.rings -> stringResource(R.string.day_wake, day.schedule.wakeAt!!.lcd()) +
             when {

@@ -30,6 +30,7 @@ import com.ilsecondodasinistra.parakeet.domain.MorningStats
 import com.ilsecondodasinistra.parakeet.domain.Pause
 import com.ilsecondodasinistra.parakeet.domain.PausePreview
 import com.ilsecondodasinistra.parakeet.domain.Pauses
+import com.ilsecondodasinistra.parakeet.domain.QuickAlarm
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.domain.RoutineDays
 import com.ilsecondodasinistra.parakeet.domain.Suggestion
@@ -75,12 +76,17 @@ data class DayUi(
     /** The pause this date falls in, also when the day was switched on again inside it. */
     val pause: Pause?,
     val rung: Boolean,           // its alarm already rang
+    /** Only this quick alarm rings on the day, in the place of the plan's one. */
+    val quickOnly: QuickAlarm? = null,
 ) {
     val rings: Boolean get() = schedule.rings
     /** Its alarm is suspended by [pause]. */
     val paused: Boolean get() = pause?.silences(date) == true
     val modified: Boolean get() = override is DayPlan.Custom
 }
+
+/** A quick alarm at [at] on a day where the plan rings too ([planned]): only the quick one, or both? */
+data class QuickQuestion(val at: LocalDateTime, val planned: DaySchedule)
 
 /** An activity to create from a list of suggestions: the cushion of the plan is flagged, not named. */
 data class NewTask(val name: String, val minutes: Int, val buffer: Boolean = false)
@@ -95,6 +101,9 @@ data class MainUiState(
     val routines: List<Routine> = emptyList(),
     val ribbon: List<DaySchedule> = emptyList(),
     val next: DaySchedule? = null,
+    /** The alarm outside the plan, until it rings. */
+    val quick: QuickAlarm? = null,
+    val quickQuestion: QuickQuestion? = null,
     val day: DayUi? = null,
     /** The pauses not over yet, the first one first. */
     val pauses: List<Pause> = emptyList(),
@@ -135,6 +144,7 @@ data class MainUiState(
 sealed interface MainEvent {
     /** The alarm moved (or disappeared) after a change: confirmation snackbar. */
     data class NextChanged(val next: DaySchedule?) : MainEvent
+    data class QuickAlarmSet(val at: LocalDateTime) : MainEvent
     data class AlarmSentToClock(val wakeAt: LocalDateTime) : MainEvent
     data object NoClockApp : MainEvent
     data object NeedsExactAlarm : MainEvent
@@ -166,6 +176,7 @@ class MainViewModel @Inject constructor(
 
     private val startup = MutableStateFlow(false)
     private val selectedDate = MutableStateFlow<LocalDate?>(null)
+    private val quickQuestion = MutableStateFlow<QuickQuestion?>(null)
     private val _events = MutableSharedFlow<MainEvent>(extraBufferCapacity = 8)
     val events: SharedFlow<MainEvent> = _events.asSharedFlow()
 
@@ -185,9 +196,11 @@ class MainViewModel @Inject constructor(
         val logs: List<MorningLog>,
     )
 
-    private val data = combine(tasks.tasks, plan.routines, plan.overrides, settings.settings, morningLogger.logs, ::Data)
+    private val data = combine(tasks.tasks, plan.routines, plan.overrides, settings.settings, morningLogger.logs) { t, r, o, s, l ->
+        Data(t, r, s.quickAlarm?.applyTo(o) ?: o, s, l)
+    }
 
-    val state: StateFlow<MainUiState> = combine(data, startup, selectedDate, ticker) { d, ready, selected, now ->
+    val state: StateFlow<MainUiState> = combine(data, startup, selectedDate, ticker, quickQuestion) { d, ready, selected, now, question ->
         val s = d.settings
         val today = now.toLocalDate()
         val pauses = s.plan.pauses.filter { !it.end.isBefore(today) }.sortedBy { it.start }
@@ -221,6 +234,8 @@ class MainViewModel @Inject constructor(
             routines = d.routines,
             ribbon = ribbon,
             next = next,
+            quick = s.quickAlarm?.takeIf { it.at.isAfter(now) },
+            quickQuestion = question,
             day = dayUi(date, d, pauses, lastRung, now),
             pauses = pauses,
             overrides = d.overrides,
@@ -294,6 +309,7 @@ class MainViewModel @Inject constructor(
             taskIds = TaskOrder.normalize(ids, d.tasks),
             alongside = TaskOrder.cleanAlongside(TaskOrder.normalize(ids, d.tasks), inner, d.tasks),
             pause = pauses.firstOrNull { date in it },
+            quickOnly = d.settings.quickAlarm?.takeIf { it.only && it.at.toLocalDate() == date },
             // a day before today has rung, whatever today's plan says about it
             rung = date.isBefore(now.toLocalDate()) || (lastRung != null && !date.isAfter(lastRung)) || (schedule.wakeAt != null && !schedule.wakeAt.isAfter(now)),
         )
@@ -332,6 +348,12 @@ class MainViewModel @Inject constructor(
      */
     fun setDayOn(on: Boolean) = viewModelScope.launch {
         val day = state.value.day ?: return@launch
+        if (on && day.quickOnly != null) {
+            // The plan's alarm is back, next to the quick one
+            settings.setQuickAlarm(day.quickOnly.copy(only = false))
+            afterChange()
+            return@launch
+        }
         if (day.pause != null && (on || !day.paused && day.override !is DayPlan.Skip)) {
             settings.updatePauses { Pauses.setRings(it, day.date, on) }
         }
@@ -623,6 +645,43 @@ class MainViewModel @Inject constructor(
     }
 
     fun dismissPostWakeHint() = viewModelScope.launch { settings.setPostWakeHintDismissed() }
+
+    // ---- quick alarm -------------------------------------------------------------------------------
+
+    /** An alarm the next time it is [time], in the place of the one there was. Asks first if the plan rings on that day too. */
+    fun setQuickAlarm(time: LocalTime) = viewModelScope.launch {
+        if (!canUseInternalAlarm()) { _events.emit(MainEvent.NeedsExactAlarm); return@launch }
+        val s = state.value
+        val now = LocalDateTime.now(clock)
+        val at = QuickAlarm.next(time, now)
+        val date = at.toLocalDate()
+        val simple = s.planMode == PlanMode.SIMPLE
+        val planned = AlarmPlanner.day(
+            date, if (simple) s.routines.map { it.copy(days = emptySet()) } else s.routines,
+            plan.currentOverrides(), s.tasks, if (simple) emptyList() else s.pauses,
+        )
+        val rings = planned.wakeAt?.isAfter(now) == true && (simple || s.lastRungDay == null || date.isAfter(s.lastRungDay))
+        if (rings) quickQuestion.value = QuickQuestion(at, planned) else saveQuickAlarm(QuickAlarm(at))
+    }
+
+    fun answerQuickQuestion(only: Boolean) = viewModelScope.launch {
+        val question = quickQuestion.value ?: return@launch
+        quickQuestion.value = null
+        saveQuickAlarm(QuickAlarm(question.at, only))
+    }
+
+    fun dismissQuickQuestion() { quickQuestion.value = null }
+
+    private suspend fun saveQuickAlarm(quick: QuickAlarm) {
+        settings.setQuickAlarm(quick)
+        alarmSync.sync()
+        _events.emit(MainEvent.QuickAlarmSet(quick.at))
+    }
+
+    fun cancelQuickAlarm() = viewModelScope.launch {
+        settings.setQuickAlarm(null)
+        afterChange()
+    }
 
     // ---- pause -------------------------------------------------------------------------------------
 

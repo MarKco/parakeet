@@ -12,7 +12,7 @@ import javax.inject.Inject
 
 /**
  * Fired by AlarmManager at the wake-up time: starts the ringing foreground service. A real wake-up (not a
- * snooze, not the test) marks its date as done and arms the next occurrence of the weekly plan.
+ * snooze, not the test) marks its date as done and arms the next occurrence of the weekly plan; a quick alarm is only taken away.
  *
  * An alarm delivered long after the moment it was armed for (the clock jumped forward past it, as when an emulator
  * resumes from an old snapshot) is not a wake-up: it does not ring and does not use up a day, it only re-arms the plan.
@@ -24,6 +24,7 @@ class AlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         val snooze = intent.getBooleanExtra(InternalAlarmScheduler.EXTRA_SNOOZE, false)
         val test = intent.getBooleanExtra(InternalAlarmScheduler.EXTRA_TEST, false)
+        val quick = intent.getBooleanExtra(InternalAlarmScheduler.EXTRA_QUICK, false)
         val armedFor = intent.getLongExtra(InternalAlarmScheduler.EXTRA_AT, 0L)
         if (isStale(armedFor, System.currentTimeMillis())) {
             val pending = goAsync()
@@ -35,12 +36,13 @@ class AlarmReceiver : BroadcastReceiver() {
         ContextCompat.startForegroundService(
             context,
             Intent(context, AlarmService::class.java)
-                .putExtra(InternalAlarmScheduler.EXTRA_SNOOZE, snooze).putExtra(InternalAlarmScheduler.EXTRA_TEST, test),
+                .putExtra(InternalAlarmScheduler.EXTRA_SNOOZE, snooze).putExtra(InternalAlarmScheduler.EXTRA_TEST, test)
+                .putExtra(InternalAlarmScheduler.EXTRA_QUICK, quick),
         )
         if (snooze || test) return
         val pending = goAsync()
         CoroutineScope(Dispatchers.Default).launch {
-            try { sync.onRang() } finally { pending.finish() }
+            try { if (quick) sync.onQuickRang() else sync.onRang() } finally { pending.finish() }
         }
     }
 

@@ -13,6 +13,7 @@ import com.ilsecondodasinistra.parakeet.domain.Pause
 import com.ilsecondodasinistra.parakeet.domain.Pauses
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEvent
 import com.ilsecondodasinistra.parakeet.domain.PostWakeTimeline
+import com.ilsecondodasinistra.parakeet.domain.QuickAlarm
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -114,6 +115,7 @@ data class Settings(
     val dismissedSuggestions: Set<String> = emptySet(), // statistics suggestions the user closed
     val lastLeftAt: Long = 0L,          // when the app last went out of sight (epoch millis), 0 = never recorded
     val lastLeftOnHome: Boolean = false, // ... and whether the main screen was the one showing
+    val quickAlarm: QuickAlarm? = null, // one alarm outside the plan; it stays on this phone
     val stripDismissedDay: Long? = null, // epoch day of the morning whose closing strip on the main screen was closed
 )
 
@@ -171,6 +173,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         val pwStartedAt = longPreferencesKey("postwake_started_at")
         val lastLeftAt = longPreferencesKey("last_left_at")
         val lastLeftOnHome = booleanPreferencesKey("last_left_on_home")
+        val quickAlarm = stringPreferencesKey("quick_alarm")
         val stripDismissedDay = longPreferencesKey("postwake_strip_dismissed_day")
     }
 
@@ -225,6 +228,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             dismissedSuggestions = this[Keys.dismissedSuggestions].orEmpty(),
             lastLeftAt = this[Keys.lastLeftAt] ?: 0L,
             lastLeftOnHome = this[Keys.lastLeftOnHome] ?: false,
+            quickAlarm = this[Keys.quickAlarm]?.let(QuickAlarm::decode),
             stripDismissedDay = this[Keys.stripDismissedDay],
         )
     }
@@ -325,6 +329,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun updatePauses(transform: (List<Pause>) -> List<Pause>) = context.dataStore.edit {
         it[Keys.pauses] = Pauses.encode(transform(it.toPauses()))
         it.remove(Keys.pausedUntil)
+    }
+
+    suspend fun setQuickAlarm(quick: QuickAlarm?) = context.dataStore.edit {
+        if (quick == null) it.remove(Keys.quickAlarm) else it[Keys.quickAlarm] = quick.encode()
     }
 
     suspend fun setLastRungDay(epochDay: Long) = context.dataStore.edit { it[Keys.lastRungDay] = epochDay }
