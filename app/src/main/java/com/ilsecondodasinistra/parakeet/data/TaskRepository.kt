@@ -1,5 +1,6 @@
 package com.ilsecondodasinistra.parakeet.data
 
+import com.ilsecondodasinistra.parakeet.domain.EditStamp
 import com.ilsecondodasinistra.parakeet.domain.Task
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -37,7 +38,7 @@ class TaskRepository @Inject constructor(
         val old = dao.byId(task.id) ?: return
         val changed = old.name != task.name || old.minutes != task.minutes || old.position != task.position || old.buffer != task.buffer || old.group != task.group
         // `checked` is this device's own business: ticking alone does not count as an edit
-        dao.update(task.toEntity(old.uid, if (changed) clock.millis() else old.updatedAt))
+        dao.update(task.toEntity(old.uid, if (changed) EditStamp.next(clock.millis(), old.updatedAt) else old.updatedAt))
     }
 
     /** The user accepted a suggestion: the activity [uid] gets [minutes]. False if it is gone. */
@@ -52,7 +53,7 @@ class TaskRepository @Inject constructor(
     suspend fun delete(id: Long) {
         val old = dao.byId(id) ?: return
         dao.delete(id)
-        if (old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.TASK, old.uid, id, clock.millis()))
+        if (old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.TASK, old.uid, id, EditStamp.next(clock.millis(), old.updatedAt)))
     }
 
     /** Re-inserts a removed task with its old id (undo): its routine memberships come back with it. */
@@ -60,7 +61,7 @@ class TaskRepository @Inject constructor(
         val tomb = sync.tombstoneOfLocal(TombstoneEntity.TASK, task.id)
         if (tomb != null) {
             sync.deleteTombstone(TombstoneEntity.TASK, tomb.key)
-            dao.insert(task.toEntity(tomb.key, clock.millis()))
+            dao.insert(task.toEntity(tomb.key, EditStamp.next(clock.millis(), tomb.deletedAt)))
         } else {
             dao.insert(task.toEntity(newUid(), 0))
         }

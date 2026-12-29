@@ -44,9 +44,12 @@ Il DataStore `sync` è escluso dai backup Android (`backup_rules.xml`, `data_ext
 ## Backup `.parakeet`
 Impostazioni → Backup: tutto (anche seed, spunte, blocco `device`). «Ripristina» **unisce** (come il sync); il blocco `device` si applica solo alle chiavi ancora assenti.
 
+## Orologi sfasati
+Ogni modifica si timbra con `EditStamp.next(adesso, timbro che sostituisce)`: mai prima della versione su cui è fatta, anche se quella viene da un telefono con l'orologio avanti (prima la modifica si perdeva). Vale anche per cancellazioni, storico e impostazioni.
+
 ## Impostazioni a tab
 Generale · Sveglia · Promemoria · Dopo la sveglia · Sincronizzazione · Backup (`PrimaryScrollableTabRow` + `HorizontalPager`, ultimo tab ricordato). Promemoria e Dopo la sveglia con sveglia Orologio mostrano una card che porta al tab Sveglia.
 
 ## Verifiche
-Test JVM: `SyncMergeTest`, `SyncEngineTest` (cartella finta). Emulatore Pixel_9a: migrazione 3→4 su DB reale 5.2; due installazioni (debug e release) sulla stessa cartella `/sdcard/Documents/ParakeetSync` scelta con il selettore di sistema: file scritto, dialog di collegamento, seed scartati, nessun doppione; copia `.sync-conflict` finta con attività nuova, cancellazione e impostazione: unita, archiviata (rename SAF ok) e arrivata sull'altro dispositivo; backup salvato.
-**Non provato**: Syncthing vero e provider diversi dalla cartella locale; ripristino del backup (solo il salvataggio); due dispositivi con orologi sfasati.
+Test JVM: `SyncMergeTest`, `SyncEngineTest` (cartella finta), `SkewedClocksTest` (orologi sfasati), `BackupRestoreTest`. Emulatore Pixel_9a: migrazione 3→4 su DB reale 5.2; due installazioni (debug e release) sulla stessa cartella `/sdcard/Documents/ParakeetSync` scelta con il selettore di sistema: file scritto, dialog di collegamento, seed scartati, nessun doppione; copia `.sync-conflict` finta con attività nuova, cancellazione e impostazione: unita, archiviata (rename SAF ok) e arrivata sull'altro dispositivo; backup salvato.
+**Non provato**: Syncthing vero e provider diversi dalla cartella locale; ripristino del backup e orologi sfasati su telefoni veri (solo test JVM).

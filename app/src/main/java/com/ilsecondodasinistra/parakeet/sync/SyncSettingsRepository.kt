@@ -1,5 +1,6 @@
 package com.ilsecondodasinistra.parakeet.sync
 
+import com.ilsecondodasinistra.parakeet.domain.EditStamp
 import android.content.Context
 import android.os.Build
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -103,7 +104,7 @@ class SyncSettingsRepository @Inject constructor(@ApplicationContext private val
             val known = p[Keys.lastKnown]?.let { runCatching { json.decodeFromString(textsSerializer, it) }.getOrNull() }.orEmpty().toMutableMap()
             for ((key, value) in current) {
                 val before = known[key] ?: defaults[key]
-                if (value != before) { stamps[key] = stampNow; known[key] = value }
+                if (value != before) { stamps[key] = EditStamp.next(stampNow, stamps[key]); known[key] = value }
                 else if (key !in stamps && value != defaults[key]) stamps[key] = 1
             }
             p[Keys.stamps] = json.encodeToString(stampsSerializer, stamps)

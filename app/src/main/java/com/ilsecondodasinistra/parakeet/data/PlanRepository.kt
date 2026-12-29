@@ -1,6 +1,7 @@
 package com.ilsecondodasinistra.parakeet.data
 
 import com.ilsecondodasinistra.parakeet.domain.DayPlan
+import com.ilsecondodasinistra.parakeet.domain.EditStamp
 import com.ilsecondodasinistra.parakeet.domain.Routine
 import com.ilsecondodasinistra.parakeet.domain.RoutineColors
 import com.ilsecondodasinistra.parakeet.domain.RoutineDays
@@ -61,7 +62,8 @@ class PlanRepository @Inject constructor(
      * A [seed] routine (onboarding, 5.0 conversion) keeps `updatedAt` 0: it does not travel to other devices.
      */
     suspend fun saveRoutine(routine: Routine, seed: Boolean = false): Long {
-        val stamp = if (seed) 0 else clock.millis()
+        val old = if (routine.id == 0L) null else dao.routineById(routine.id)
+        val stamp = if (seed) 0 else EditStamp.next(clock.millis(), old?.updatedAt)
         // A group left with fewer than two activities is dissolved: its one activity is a free row again
         val catalog = tasks.tasks.first()
         val (ids, inner, gone) = TaskOrder.settleGroups(routine.taskIds, routine.alongside, catalog)
@@ -71,7 +73,6 @@ class PlanRepository @Inject constructor(
         val id = if (routine.id == 0L) {
             dao.insertRoutine(routine.toEntity().copy(id = 0, position = dao.nextRoutinePosition(), uid = newUid(), updatedAt = stamp))
         } else {
-            val old = dao.routineById(routine.id)
             dao.updateRoutine(routine.toEntity().copy(uid = old?.uid ?: newUid(), updatedAt = stamp)); routine.id
         }
         dao.replaceRoutineTasks(id, routine.taskIds, routine.alongside, routine.taskDays.mapValues { it.value.toMask() })
@@ -92,15 +93,15 @@ class PlanRepository @Inject constructor(
      * user picks it for a weekday and it is about to be switched on), its days are removed from the other routines that
      * are on. A routine that is off keeps its days and is not touched.
      */
-    suspend fun setDays(routineId: Long, days: Set<DayOfWeek>, stamp: Long = clock.millis(), takeOver: Boolean = false) {
+    suspend fun setDays(routineId: Long, days: Set<DayOfWeek>, stamp: Long? = null, takeOver: Boolean = false) {
         val all = dao.routines()
         val now = clock.millis()
         val mask = days.toMask()
         val strip = takeOver || all.firstOrNull { it.id == routineId }?.enabled == true
         val updated = all.map {
             when {
-                it.id == routineId -> it.copy(daysMask = mask, updatedAt = stamp)
-                strip && it.enabled && it.daysMask and mask != 0 -> it.copy(daysMask = it.daysMask and mask.inv(), updatedAt = now)
+                it.id == routineId -> it.copy(daysMask = mask, updatedAt = stamp ?: EditStamp.next(now, it.updatedAt))
+                strip && it.enabled && it.daysMask and mask != 0 -> it.copy(daysMask = it.daysMask and mask.inv(), updatedAt = EditStamp.next(now, it.updatedAt))
                 else -> it
             }
         }
@@ -109,7 +110,7 @@ class PlanRepository @Inject constructor(
 
     suspend fun setEnabled(routine: Routine, enabled: Boolean) {
         val old = dao.routineById(routine.id) ?: return
-        dao.updateRoutine(old.copy(enabled = enabled, updatedAt = clock.millis()))
+        dao.updateRoutine(old.copy(enabled = enabled, updatedAt = EditStamp.next(clock.millis(), old.updatedAt)))
     }
 
     suspend fun deleteRoutine(id: Long) {
@@ -117,7 +118,7 @@ class PlanRepository @Inject constructor(
         // its groups go with it (their heads live nowhere else)
         val heads = tasks.tasks.first().filter { it.group }.map { it.id }.toSet()
         val mine = dao.observeRoutineTasks().first().filter { it.routineId == id && it.taskId in heads }.map { it.taskId }
-        if (old != null && old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.ROUTINE, old.uid, id, clock.millis()))
+        if (old != null && old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.ROUTINE, old.uid, id, EditStamp.next(clock.millis(), old.updatedAt)))
         dao.deleteDayPlansOf(id)
         dao.clearRoutineTasks(id)
         dao.deleteRoutine(id)
@@ -139,14 +140,16 @@ class PlanRepository @Inject constructor(
             val (ids, inner) = TaskOrder.settleGroups(given.taskIds, given.alongside, catalog).let { it.first to it.second }
             given.copy(taskIds = ids, alongside = TaskOrder.cleanAlongside(ids, inner, catalog))
         } else given
-        sync.deleteTombstone(TombstoneEntity.DAY_PLAN, plan.date.toEpochDay().toString())
-        dao.upsertDayPlan(plan.toEntity().copy(updatedAt = if (seed) 0 else clock.millis()))
+        val day = plan.date.toEpochDay()
+        val stamp = EditStamp.next(clock.millis(), dao.dayPlanOf(day)?.updatedAt, sync.tombstoneOfLocal(TombstoneEntity.DAY_PLAN, day)?.deletedAt)
+        sync.deleteTombstone(TombstoneEntity.DAY_PLAN, day.toString())
+        dao.upsertDayPlan(plan.toEntity().copy(updatedAt = if (seed) 0 else stamp))
     }
 
     suspend fun clearDayPlan(date: LocalDate) {
         val old = dao.dayPlanOf(date.toEpochDay()) ?: return
         dao.deleteDayPlan(old.epochDay)
-        if (old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.DAY_PLAN, old.epochDay.toString(), old.epochDay, clock.millis()))
+        if (old.updatedAt > 0) sync.putTombstone(TombstoneEntity(TombstoneEntity.DAY_PLAN, old.epochDay.toString(), old.epochDay, EditStamp.next(clock.millis(), old.updatedAt)))
     }
 
     /** Day plans of past days are useless: removed now and then. */

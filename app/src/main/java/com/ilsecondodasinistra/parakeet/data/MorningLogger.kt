@@ -1,6 +1,7 @@
 package com.ilsecondodasinistra.parakeet.data
 
 import com.ilsecondodasinistra.parakeet.alarm.PostWake
+import com.ilsecondodasinistra.parakeet.domain.EditStamp
 import com.ilsecondodasinistra.parakeet.domain.LogOutcome
 import com.ilsecondodasinistra.parakeet.domain.MorningLog
 import com.ilsecondodasinistra.parakeet.domain.MorningLogBuilder
@@ -33,12 +34,16 @@ class MorningLogger @Inject constructor(
 
     val logs = dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
+    /** The time of an edit that replaces [old], and always after the history was last cleared. */
+    private suspend fun stamp(old: MorningLogEntity?): Long =
+        EditStamp.next(clock.millis(), old?.updatedAt, settings.morningLogsClearedAt())
+
     /** The user stopped the alarm of [epochDay]: the wake-up that was planned, when it really stopped, how many snoozes. */
     suspend fun recordStop(epochDay: Long, wakeAtMillis: Long, stopAtMillis: Long, snoozes: Int, routineId: Long?, routineName: String?) =
         mutex.withLock {
             val routineUid = routineId?.let { planDao.routineById(it)?.uid?.takeIf(String::isNotEmpty) }
             val log = MorningLog(epochDay, wakeAtMillis, stopAtMillis, snoozes, routineUid, routineName)
-            dao.put(log.toEntity(summaryNotified = false, updatedAt = clock.millis()))
+            dao.put(log.toEntity(summaryNotified = false, updatedAt = stamp(dao.byDay(epochDay))))
         }
 
     /**
@@ -57,7 +62,7 @@ class MorningLogger @Inject constructor(
         val uids = taskDao.uidsByIds(catalog.map { it.id }).associate { it.id to it.uid }
         val closed = MorningLogBuilder.close(base, state) { uids[it]?.takeIf(String::isNotEmpty) } ?: return@withLock false
         if (existing != null && existing.toDomain().copy(updatedAt = 0) == closed.copy(updatedAt = 0)) return@withLock false
-        dao.put(closed.toEntity(existing?.summaryNotified ?: false, clock.millis()))
+        dao.put(closed.toEntity(existing?.summaryNotified ?: false, stamp(existing)))
         true
     }
 
@@ -71,7 +76,7 @@ class MorningLogger @Inject constructor(
         if (row.finishedAtMillis == null) return@withLock false
         dao.put(row.copy(
             exitAtMillis = null, outcome = LogOutcome.NONE, lateMillis = 0, finishedAtMillis = null, details = "",
-            summaryNotified = false, updatedAt = clock.millis(),
+            summaryNotified = false, updatedAt = stamp(row),
         ))
         true
     }
@@ -86,7 +91,7 @@ class MorningLogger @Inject constructor(
         if (!MorningRectify.canRectify(log, todayEpochDay)) return@withLock false
         val fixed = MorningRectify.apply(log, leftAtMillis, doneUids)
         if (fixed.copy(updatedAt = 0) == log.copy(updatedAt = 0)) return@withLock false
-        dao.put(fixed.toEntity(row.summaryNotified, clock.millis()))
+        dao.put(fixed.toEntity(row.summaryNotified, stamp(row)))
         // A "how it went" notification still on screen told the morning as it was before it was put right
         postWake.get().refreshSummary(epochDay)
         true
@@ -106,8 +111,10 @@ class MorningLogger @Inject constructor(
     }
 
     suspend fun clearAll() = mutex.withLock {
+        // After every row it clears, or the ones from a phone whose clock runs ahead would come back
+        val cleared = EditStamp.next(clock.millis(), settings.morningLogsClearedAt(), dao.all().maxOfOrNull { it.updatedAt })
         dao.deleteAll()
-        settings.setMorningLogsClearedAt(clock.millis())
+        settings.setMorningLogsClearedAt(cleared)
     }
 
     suspend fun current(): List<MorningLog> = dao.all().map { it.toDomain() }

@@ -12,7 +12,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import com.ilsecondodasinistra.parakeet.alarm.PostWake
 import com.ilsecondodasinistra.parakeet.data.AlarmMode
 import com.ilsecondodasinistra.parakeet.domain.PostWakeEntry
@@ -69,11 +68,19 @@ class MainActivity : ComponentActivity() {
     /** Keeps the splash screen until the first state (after the one-time data migration) is ready. */
     private var ready = false
 
+    /** Same, until it is known whether a morning in progress has to open on top: the main screen never flashes first. */
+    private var morningChecked = true
+
     override fun onCreate(savedInstanceState: Bundle?) {
-        installSplashScreen().setKeepOnScreenCondition { !ready }
+        installSplashScreen().setKeepOnScreenCondition { !ready || !morningChecked }
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null && isLauncherStart()) openMorningInProgress()
+        if (savedInstanceState == null && isLauncherStart()) {
+            morningChecked = false
+            lifecycleScope.launch {
+                try { openMorningInProgress() } finally { morningChecked = true }
+            }
+        }
         // Opening Parakeet while the alarm rings leads straight to the screen that stops it
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -107,19 +114,17 @@ class MainActivity : ComponentActivity() {
 
     /**
      * A morning is in progress and the app was left on the main screen more than a minute ago: it opens on the ring
-     * and list, over the main screen (closing it leads back there). Two small local reads, before the first frame.
+     * and list, over the main screen (closing it leads back there). Two small local reads, while the splash screen is still up.
      */
-    private fun openMorningInProgress() {
-        val go = runBlocking {
-            val s = settingsRepository.current()
-            val now = System.currentTimeMillis()
-            val timeline = s.postWakeSession?.let { PostWake.timeline(it, taskRepository.tasks.first(), now) }
-            PostWakeEntry.shouldOpen(
-                s.postWake.enabled, s.postWake.ring, s.alarmMode == AlarmMode.INTERNAL,
-                live = timeline != null && !timeline.allResolved && !timeline.exitDue,
-                leftOnHome = s.lastLeftOnHome, leftAt = s.lastLeftAt, nowMillis = now,
-            )
-        }
+    private suspend fun openMorningInProgress() {
+        val s = settingsRepository.current()
+        val now = System.currentTimeMillis()
+        val timeline = s.postWakeSession?.let { PostWake.timeline(it, taskRepository.tasks.first(), now) }
+        val go = PostWakeEntry.shouldOpen(
+            s.postWake.enabled, s.postWake.ring, s.alarmMode == AlarmMode.INTERNAL,
+            live = timeline != null && !timeline.allResolved && !timeline.exitDue,
+            leftOnHome = s.lastLeftOnHome, leftAt = s.lastLeftAt, nowMillis = now,
+        )
         if (go) startActivity(Intent(this, PostWakeActivity::class.java))
     }
 }
