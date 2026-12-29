@@ -16,7 +16,7 @@ val keystoreProperties = Properties().apply {
 
 android {
     namespace = "com.ilsecondodasinistra.parakeet"
-    compileSdk = 37
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "com.ilsecondodasinistra.parakeet"
@@ -76,6 +76,8 @@ dependencies {
 
     implementation(libs.hilt.android)
     ksp(libs.hilt.compiler)
+    // Hilt 2.61 ships a metadata reader for Kotlin up to 2.4; drop this once Hilt supports the Kotlin version in use
+    ksp(libs.kotlin.metadata.jvm)
     implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
 
     implementation(libs.room.runtime)

@@ -1,27 +1,28 @@
 # Versions aligned with the other apps (Discography) — keep them in sync when upgrading.
 [versions]
-agp = "9.5.1"
-kotlin = "2.4.20"
-ksp = "2.3.12"
-composeBom = "2026.09.00"
-hilt = "2.60.1"
+agp = "9.5.3"
+kotlin = "2.5.0"
+ksp = "2.3.16"
+composeBom = "2026.12.00"
+hilt = "2.61"
 androidxHilt = "1.4.0"
 room = "2.8.5"
-datastore = "1.2.1"
-lifecycle = "2.11.0"
-activityCompose = "1.13.0"
-coreKtx = "1.19.1"
+datastore = "1.3.0"
+lifecycle = "2.11.1"
+activityCompose = "1.13.1"
+coreKtx = "1.20.0"
 coreSplashscreen = "1.2.0"
 coroutines = "1.11.0"
 haze = "1.7.3"
-navigation3 = "1.2.0"
-kotlinxSerialization = "1.11.0"
+navigation3 = "1.2.2"
+kotlinxSerialization = "1.13.0"
 junit = "4.13.2"
 camerax = "1.6.2"
 mlkitBarcode = "17.3.0"
 reorderable = "3.1.0"
 
 [libraries]
+kotlin-metadata-jvm = { group = "org.jetbrains.kotlin", name = "kotlin-metadata-jvm", version.ref = "kotlin" }
 androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "coreSplashscreen" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
